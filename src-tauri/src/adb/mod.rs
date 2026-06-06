@@ -100,6 +100,21 @@ impl AdbAdapter {
         ))
     }
 
+    pub fn reverse_tcp(&self, serial: &str, port: u16) -> AppResult<()> {
+        let endpoint = format!("tcp:{port}");
+        let output = Command::new(&self.adb_path)
+            .args(["-s", serial, "reverse", &endpoint, &endpoint])
+            .output()?;
+
+        if !output.status.success() {
+            return Err(AppError::Message(
+                String::from_utf8_lossy(&output.stderr).to_string(),
+            ));
+        }
+
+        Ok(())
+    }
+
     fn read_prop(&self, serial: &str, prop: &str) -> Option<String> {
         let output = Command::new(&self.adb_path)
             .args(["-s", serial, "shell", "getprop", prop])

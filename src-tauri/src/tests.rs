@@ -203,3 +203,8 @@ fn sms_store_keeps_full_message_body_without_extracting_code() {
     assert_eq!(message.body, "验证码 123456，5 分钟内有效");
     assert_eq!(store.list()[0].body, message.body);
 }
+
+#[test]
+fn sms_bridge_port_is_stable_for_adb_reverse() {
+    assert_eq!(crate::sms_bridge::SMS_BRIDGE_PORT, 27183);
+}

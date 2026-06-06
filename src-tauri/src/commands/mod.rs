@@ -7,6 +7,7 @@ use crate::models::{
     SmsMessage,
 };
 use crate::scrcpy::ScrcpyAdapter;
+use crate::sms_bridge::SMS_BRIDGE_PORT;
 use crate::state::AppState;
 use tauri::State;
 use uuid::Uuid;
@@ -319,4 +320,16 @@ pub fn list_sms_messages(state: State<'_, AppState>) -> Vec<SmsMessage> {
 pub fn clear_sms_messages(state: State<'_, AppState>) {
     state.notification_store.lock().clear();
     append_log(&state.project_dir, "cleared sms messages");
+}
+
+#[tauri::command]
+pub fn configure_sms_bridge(device_serial: String, state: State<'_, AppState>) -> AppResult<u16> {
+    let config = state.config.lock().clone();
+    let adb = AdbAdapter::new(config.runtime.adb_path);
+    adb.reverse_tcp(&device_serial, SMS_BRIDGE_PORT)?;
+    append_log(
+        &state.project_dir,
+        &format!("configured sms bridge for device={device_serial} port={SMS_BRIDGE_PORT}"),
+    );
+    Ok(SMS_BRIDGE_PORT)
 }

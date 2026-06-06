@@ -3,6 +3,7 @@ import {
   closeAllWindows,
   closeWindow,
   clearSmsMessages,
+  configureSmsBridge,
   deleteLayout,
   getConfig,
   getRuntimeStatus,
@@ -142,6 +143,19 @@ export default function App() {
         ...current.filter((app) => app.deviceSerial !== device.serial),
         ...deviceApps,
       ]);
+    } catch (error) {
+      setMessage(String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function setupSmsBridge(device: DeviceInfo) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const port = await configureSmsBridge(device.serial);
+      setMessage(`短信桥接已配置：手机端发送到 127.0.0.1:${port}/sms`);
     } catch (error) {
       setMessage(String(error));
     } finally {
@@ -414,6 +428,17 @@ export default function App() {
           ))}
           {devices.length === 0 && <p className="empty">没有检测到设备</p>}
         </div>
+        {devices
+          .filter((device) => device.state === "connected")
+          .map((device) => (
+            <button
+              key={`sms-${device.serial}`}
+              onClick={() => setupSmsBridge(device)}
+              disabled={busy}
+            >
+              配置 {device.displayName} 短信桥接
+            </button>
+          ))}
 
         <section className="settings-box">
           <h2>设置</h2>
