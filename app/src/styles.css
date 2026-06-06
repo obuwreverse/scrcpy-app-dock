@@ -93,10 +93,27 @@ p {
 .status-grid,
 .device-list,
 .app-list,
+.settings-box,
 .running-group {
   display: grid;
   gap: 8px;
   margin-top: 10px;
+}
+
+.settings-box {
+  border-top: 1px solid #e2e8f0;
+  margin-top: 16px;
+  padding-top: 12px;
+}
+
+.settings-box label {
+  display: grid;
+  gap: 4px;
+}
+
+.settings-box label span {
+  color: #637083;
+  font-size: 12px;
 }
 
 .device-row {

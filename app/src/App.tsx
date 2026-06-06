@@ -2,13 +2,15 @@ import { useEffect, useMemo, useState } from "react";
 import {
   closeAllWindows,
   closeWindow,
+  getConfig,
   getRuntimeStatus,
   launchApp,
   listDevices,
   listRunningWindows,
   scanApps,
+  updateConfig,
 } from "./api";
-import type { AppEntry, DeviceInfo, RunningWindow, RuntimeStatus } from "./types";
+import type { AppConfig, AppEntry, DeviceInfo, RunningWindow, RuntimeStatus } from "./types";
 
 const fallbackProfile = {
   virtualDisplay: { width: 1080, height: 2400, dpi: 420 },
@@ -29,6 +31,9 @@ function groupByDevice<T extends { deviceSerial: string }>(items: T[]) {
 
 export default function App() {
   const [runtime, setRuntime] = useState<RuntimeStatus | null>(null);
+  const [config, setConfig] = useState<AppConfig | null>(null);
+  const [adbPath, setAdbPath] = useState("");
+  const [scrcpyPath, setScrcpyPath] = useState("");
   const [devices, setDevices] = useState<DeviceInfo[]>([]);
   const [apps, setApps] = useState<AppEntry[]>([]);
   const [running, setRunning] = useState<RunningWindow[]>([]);
@@ -48,6 +53,35 @@ export default function App() {
       setRuntime(runtimeStatus);
       setDevices(deviceList);
       setRunning(windows);
+    } catch (error) {
+      setMessage(String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function loadConfig() {
+    const nextConfig = await getConfig();
+    setConfig(nextConfig);
+    setAdbPath(nextConfig.runtime.adbPath);
+    setScrcpyPath(nextConfig.runtime.scrcpyPath);
+  }
+
+  async function saveRuntimeConfig() {
+    if (!config) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const nextConfig = await updateConfig({
+        ...config,
+        runtime: {
+          adbPath: adbPath.trim(),
+          scrcpyPath: scrcpyPath.trim(),
+        },
+      });
+      setConfig(nextConfig);
+      setRuntime(await getRuntimeStatus());
+      setMessage("运行时路径已保存");
     } catch (error) {
       setMessage(String(error));
     } finally {
@@ -107,6 +141,7 @@ export default function App() {
   }
 
   useEffect(() => {
+    loadConfig().catch((error) => setMessage(String(error)));
     refreshAll();
   }, []);
 
@@ -164,6 +199,29 @@ export default function App() {
           ))}
           {devices.length === 0 && <p className="empty">没有检测到设备</p>}
         </div>
+
+        <section className="settings-box">
+          <h2>设置</h2>
+          <label>
+            <span>ADB 路径</span>
+            <input
+              value={adbPath}
+              onChange={(event) => setAdbPath(event.target.value)}
+              placeholder="D:\\tool\\scrcpy-win64-v4.0\\adb.exe"
+            />
+          </label>
+          <label>
+            <span>scrcpy 路径</span>
+            <input
+              value={scrcpyPath}
+              onChange={(event) => setScrcpyPath(event.target.value)}
+              placeholder="D:\\tool\\scrcpy-win64-v4.0\\scrcpy.exe"
+            />
+          </label>
+          <button onClick={saveRuntimeConfig} disabled={busy || !config}>
+            保存并检测
+          </button>
+        </section>
       </aside>
 
       <section className="apps-pane">

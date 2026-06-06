@@ -36,6 +36,10 @@ fn device_info_keeps_unauthorized_state() {
 fn default_config_points_to_external_scrcpy_runtime() {
     let config = crate::config::AppConfig::default();
     assert_eq!(
+        config.runtime.adb_path,
+        r"D:\tool\scrcpy-win64-v4.0\adb.exe"
+    );
+    assert_eq!(
         config.runtime.scrcpy_path,
         r"D:\tool\scrcpy-win64-v4.0\scrcpy.exe"
     );

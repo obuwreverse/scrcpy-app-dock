@@ -1,11 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AppConfig,
   AppEntry,
   DeviceInfo,
   LaunchRequest,
   RunningWindow,
   RuntimeStatus,
 } from "./types";
+
+export function getConfig() {
+  return invoke<AppConfig>("get_config");
+}
+
+export function updateConfig(config: AppConfig) {
+  return invoke<AppConfig>("update_config", { config });
+}
 
 export function getRuntimeStatus() {
   return invoke<RuntimeStatus>("get_runtime_status");

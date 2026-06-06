@@ -22,10 +22,10 @@ D:\tool\scrcpy-win64-v4.0\scrcpy.exe
 Default adb path:
 
 ```text
-runtime\adb\adb.exe
+D:\tool\scrcpy-win64-v4.0\adb.exe
 ```
 
-Update `config/app-dock.json` after first launch if your runtime paths differ.
+Use the settings panel after first launch if your runtime paths differ.
 
 ## Development
 

@@ -39,7 +39,7 @@ pub struct RuntimeConfig {
 impl Default for RuntimeConfig {
     fn default() -> Self {
         Self {
-            adb_path: "runtime/adb/adb.exe".to_string(),
+            adb_path: r"D:\tool\scrcpy-win64-v4.0\adb.exe".to_string(),
             scrcpy_path: r"D:\tool\scrcpy-win64-v4.0\scrcpy.exe".to_string(),
         }
     }

@@ -73,3 +73,15 @@ export type RunningWindow = {
   profile: LaunchProfile;
   state: "starting" | "running" | "exited" | "failed";
 };
+
+export type AppConfig = {
+  runtime: {
+    adbPath: string;
+    scrcpyPath: string;
+  };
+  defaultDeviceSerial?: string | null;
+  devices: Record<string, unknown>;
+  favorites: unknown[];
+  layouts: unknown[];
+  defaults: LaunchProfile;
+};
