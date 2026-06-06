@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   closeAllWindows,
   closeWindow,
@@ -71,6 +71,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [autoReadNotifications, setAutoReadNotifications] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
+  const notificationPollInFlight = useRef(false);
 
   async function refreshAll() {
     setBusy(true);
@@ -386,15 +387,21 @@ export default function App() {
 
     let cancelled = false;
     async function pollNotifications() {
-      const results = await Promise.allSettled(
-        connectedDevices.map((device) => readDeviceNotifications(device.serial)),
-      );
-      const newCount = results.reduce(
-        (count, result) => count + (result.status === "fulfilled" ? result.value.length : 0),
-        0,
-      );
-      if (!cancelled && newCount > 0) {
-        setSmsMessages(await listSmsMessages());
+      if (notificationPollInFlight.current) return;
+      notificationPollInFlight.current = true;
+      try {
+        const results = await Promise.allSettled(
+          connectedDevices.map((device) => readDeviceNotifications(device.serial)),
+        );
+        const newCount = results.reduce(
+          (count, result) => count + (result.status === "fulfilled" ? result.value.length : 0),
+          0,
+        );
+        if (!cancelled && newCount > 0) {
+          setSmsMessages(await listSmsMessages());
+        }
+      } finally {
+        notificationPollInFlight.current = false;
       }
     }
 

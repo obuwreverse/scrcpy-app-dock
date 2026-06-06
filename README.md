@@ -36,10 +36,10 @@ npm install
 npm run tauri:dev
 ```
 
-To build only the Windows executable after `npm run build`:
+To build only the Windows executable:
 
 ```powershell
-cargo build --release --manifest-path src-tauri\Cargo.toml
+npm run tauri:build:exe
 ```
 
 The executable is written to:

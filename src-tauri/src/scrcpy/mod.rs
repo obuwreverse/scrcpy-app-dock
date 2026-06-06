@@ -16,7 +16,7 @@ impl ScrcpyAdapter {
     }
 
     pub fn check_version(&self) -> AppResult<String> {
-        let output = Command::new(&self.scrcpy_path).arg("--version").output()?;
+        let output = hidden_command(&self.scrcpy_path).arg("--version").output()?;
         if !output.status.success() {
             return Err(AppError::Message(
                 String::from_utf8_lossy(&output.stderr).to_string(),
@@ -27,7 +27,7 @@ impl ScrcpyAdapter {
     }
 
     pub fn supports_virtual_display(&self) -> AppResult<bool> {
-        let output = Command::new(&self.scrcpy_path).arg("--help").output()?;
+        let output = hidden_command(&self.scrcpy_path).arg("--help").output()?;
         if !output.status.success() {
             return Err(AppError::Message(
                 String::from_utf8_lossy(&output.stderr).to_string(),
@@ -98,4 +98,15 @@ impl ScrcpyAdapter {
 
 pub fn help_supports_virtual_display(help: &str) -> bool {
     help.contains("--new-display") && help.contains("--start-app")
+}
+
+fn hidden_command(program: &str) -> Command {
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
 }

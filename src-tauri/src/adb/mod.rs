@@ -19,7 +19,7 @@ impl AdbAdapter {
     }
 
     pub fn check(&self) -> AppResult<String> {
-        let output = Command::new(&self.adb_path).arg("version").output()?;
+        let output = self.command().arg("version").output()?;
         if !output.status.success() {
             return Err(AppError::Message(
                 String::from_utf8_lossy(&output.stderr).to_string(),
@@ -30,7 +30,7 @@ impl AdbAdapter {
     }
 
     pub fn list_devices(&self, default_serial: Option<&str>) -> AppResult<Vec<DeviceInfo>> {
-        let output = Command::new(&self.adb_path).arg("devices").output()?;
+        let output = self.command().arg("devices").output()?;
         if !output.status.success() {
             return Err(AppError::Message(
                 String::from_utf8_lossy(&output.stderr).to_string(),
@@ -103,7 +103,7 @@ impl AdbAdapter {
             .map(launch_profile_from_display)
             .unwrap_or_default();
 
-        let detailed = Command::new(&self.adb_path).args(detailed_args).output()?;
+        let detailed = self.command().args(detailed_args).output()?;
 
         if detailed.status.success() {
             let apps = with_launch_profile(
@@ -115,7 +115,7 @@ impl AdbAdapter {
             }
         }
 
-        let primary = Command::new(&self.adb_path).args(primary_args).output()?;
+        let primary = self.command().args(primary_args).output()?;
 
         if primary.status.success() {
             let apps = with_launch_profile(
@@ -127,7 +127,7 @@ impl AdbAdapter {
             }
         }
 
-        let fallback = Command::new(&self.adb_path).args(fallback_args).output()?;
+        let fallback = self.command().args(fallback_args).output()?;
         if !fallback.status.success() {
             return Err(AppError::Message(
                 String::from_utf8_lossy(&fallback.stderr).to_string(),
@@ -142,7 +142,8 @@ impl AdbAdapter {
 
     pub fn reverse_tcp(&self, serial: &str, port: u16) -> AppResult<()> {
         let endpoint = format!("tcp:{port}");
-        let output = Command::new(&self.adb_path)
+        let output = self
+            .command()
             .args(["-s", serial, "reverse", &endpoint, &endpoint])
             .output()?;
 
@@ -156,14 +157,16 @@ impl AdbAdapter {
     }
 
     pub fn read_notifications(&self, serial: &str) -> AppResult<Vec<AdbNotification>> {
-        let output = Command::new(&self.adb_path)
+        let output = self
+            .command()
             .args(["-s", serial, "shell", "dumpsys", "notification", "--noredact"])
             .output()?;
 
         let output = if output.status.success() {
             output
         } else {
-            let fallback = Command::new(&self.adb_path)
+            let fallback = self
+                .command()
                 .args(["-s", serial, "shell", "dumpsys", "notification"])
                 .output()?;
             if !fallback.status.success() {
@@ -181,7 +184,8 @@ impl AdbAdapter {
     }
 
     fn read_prop(&self, serial: &str, prop: &str) -> Option<String> {
-        let output = Command::new(&self.adb_path)
+        let output = self
+            .command()
             .args(["-s", serial, "shell", "getprop", prop])
             .output()
             .ok()?;
@@ -195,7 +199,8 @@ impl AdbAdapter {
     }
 
     fn read_display(&self, serial: &str) -> Option<DeviceDisplay> {
-        let size_output = Command::new(&self.adb_path)
+        let size_output = self
+            .command()
             .args(["-s", serial, "shell", "wm", "size"])
             .output()
             .ok()?;
@@ -204,7 +209,8 @@ impl AdbAdapter {
         }
         let (width, height) = parse_wm_size(&String::from_utf8_lossy(&size_output.stdout))?;
 
-        let density_output = Command::new(&self.adb_path)
+        let density_output = self
+            .command()
             .args(["-s", serial, "shell", "wm", "density"])
             .output()
             .ok();
@@ -214,6 +220,21 @@ impl AdbAdapter {
 
         Some(DeviceDisplay { width, height, dpi })
     }
+
+    fn command(&self) -> Command {
+        hidden_command(&self.adb_path)
+    }
+}
+
+fn hidden_command(program: &str) -> Command {
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
 }
 
 pub fn parse_adb_devices(output: &str, default_serial: Option<&str>) -> Vec<DeviceInfo> {
