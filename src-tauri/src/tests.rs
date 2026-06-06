@@ -119,6 +119,22 @@ fn scrcpy_args_disable_audio_when_requested() {
 }
 
 #[test]
+fn scrcpy_args_disable_control_when_input_disabled() {
+    let adapter = crate::scrcpy::ScrcpyAdapter::new("scrcpy".to_string());
+    let mut request = crate::models::LaunchRequest {
+        device_serial: "SERIAL_A".to_string(),
+        package_name: "pkg".to_string(),
+        activity_name: ".Main".to_string(),
+        title: "App".to_string(),
+        profile: LaunchProfile::default(),
+    };
+    request.profile.input.mode = crate::models::InputMode::Disabled;
+
+    let args = adapter.build_args(&request);
+    assert!(args.iter().any(|arg| arg == "--no-control"));
+}
+
+#[test]
 fn running_window_key_separates_devices() {
     let a = crate::process::RunningWindowKey::new("A", "com.tencent.mm", ".Main");
     let b = crate::process::RunningWindowKey::new("B", "com.tencent.mm", ".Main");

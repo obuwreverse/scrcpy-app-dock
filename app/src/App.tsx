@@ -114,6 +114,19 @@ export default function App() {
     }
   }
 
+  function updateDefaultProfile(
+    patch: Partial<AppConfig["defaults"]>,
+  ) {
+    if (!config) return;
+    setConfig({
+      ...config,
+      defaults: {
+        ...config.defaults,
+        ...patch,
+      },
+    });
+  }
+
   async function scanDevice(device: DeviceInfo) {
     setBusy(true);
     setMessage(null);
@@ -233,7 +246,7 @@ export default function App() {
           packageName: app.packageName,
           activityName: app.activityName,
           title: app.alias || app.label,
-          profile: app.launchDefaults ?? fallbackProfile,
+          profile: app.launchDefaults ?? config?.defaults ?? fallbackProfile,
         },
         device.displayName,
       );
@@ -404,8 +417,139 @@ export default function App() {
               placeholder="D:\\tool\\scrcpy-win64-v4.0\\scrcpy.exe"
             />
           </label>
+          <div className="settings-grid">
+            <label>
+              <span>虚拟宽度</span>
+              <input
+                type="number"
+                value={config?.defaults.virtualDisplay.width ?? 1080}
+                onChange={(event) =>
+                  updateDefaultProfile({
+                    virtualDisplay: {
+                      ...(config?.defaults.virtualDisplay ?? fallbackProfile.virtualDisplay),
+                      width: Number(event.target.value) || 1080,
+                    },
+                  })
+                }
+              />
+            </label>
+            <label>
+              <span>虚拟高度</span>
+              <input
+                type="number"
+                value={config?.defaults.virtualDisplay.height ?? 2400}
+                onChange={(event) =>
+                  updateDefaultProfile({
+                    virtualDisplay: {
+                      ...(config?.defaults.virtualDisplay ?? fallbackProfile.virtualDisplay),
+                      height: Number(event.target.value) || 2400,
+                    },
+                  })
+                }
+              />
+            </label>
+            <label>
+              <span>DPI</span>
+              <input
+                type="number"
+                value={config?.defaults.virtualDisplay.dpi ?? 420}
+                onChange={(event) =>
+                  updateDefaultProfile({
+                    virtualDisplay: {
+                      ...(config?.defaults.virtualDisplay ?? fallbackProfile.virtualDisplay),
+                      dpi: Number(event.target.value) || null,
+                    },
+                  })
+                }
+              />
+            </label>
+            <label>
+              <span>窗口宽度</span>
+              <input
+                type="number"
+                value={config?.defaults.window.width ?? 420}
+                onChange={(event) =>
+                  updateDefaultProfile({
+                    window: {
+                      ...(config?.defaults.window ?? fallbackProfile.window),
+                      width: Number(event.target.value) || null,
+                    },
+                  })
+                }
+              />
+            </label>
+            <label>
+              <span>窗口高度</span>
+              <input
+                type="number"
+                value={config?.defaults.window.height ?? 900}
+                onChange={(event) =>
+                  updateDefaultProfile({
+                    window: {
+                      ...(config?.defaults.window ?? fallbackProfile.window),
+                      height: Number(event.target.value) || null,
+                    },
+                  })
+                }
+              />
+            </label>
+            <label>
+              <span>输入模式</span>
+              <select
+                value={config?.defaults.input.mode ?? "default"}
+                onChange={(event) =>
+                  updateDefaultProfile({
+                    input: {
+                      ...(config?.defaults.input ?? fallbackProfile.input),
+                      mode: event.target.value as AppConfig["defaults"]["input"]["mode"],
+                    },
+                  })
+                }
+              >
+                <option value="default">default</option>
+                <option value="disabled">disabled</option>
+                <option value="custom">custom</option>
+              </select>
+            </label>
+          </div>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={config?.defaults.audio.enabled ?? true}
+              onChange={(event) =>
+                updateDefaultProfile({
+                  audio: { enabled: event.target.checked },
+                })
+              }
+            />
+            <span>启用音频</span>
+          </label>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={config?.defaults.showSystemDecorations ?? true}
+              onChange={(event) =>
+                updateDefaultProfile({
+                  showSystemDecorations: event.target.checked,
+                })
+              }
+            />
+            <span>显示虚拟显示器系统装饰</span>
+          </label>
+          <label>
+            <span>额外 scrcpy 参数</span>
+            <input
+              value={(config?.defaults.extraScrcpyArgs ?? []).join(" ")}
+              onChange={(event) =>
+                updateDefaultProfile({
+                  extraScrcpyArgs: event.target.value.split(/\s+/).filter(Boolean),
+                })
+              }
+              placeholder="例如 --stay-awake"
+            />
+          </label>
           <button onClick={saveRuntimeConfig} disabled={busy || !config}>
-            保存并检测
+            保存设置并检测
           </button>
         </section>
       </aside>

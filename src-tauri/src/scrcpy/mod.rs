@@ -1,5 +1,5 @@
 use crate::error::{AppError, AppResult};
-use crate::models::LaunchRequest;
+use crate::models::{InputMode, LaunchRequest};
 use std::process::Command;
 
 pub struct ScrcpyAdapter {
@@ -84,6 +84,10 @@ impl ScrcpyAdapter {
 
         if !request.profile.show_system_decorations {
             args.push("--no-vd-system-decorations".to_string());
+        }
+
+        if request.profile.input.mode == InputMode::Disabled {
+            args.push("--no-control".to_string());
         }
 
         args.extend(request.profile.input.extra_args.clone());
