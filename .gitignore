@@ -1,5 +1,6 @@
 .superpowers/
 logs/
+config/
 node_modules/
 dist/
 target/
