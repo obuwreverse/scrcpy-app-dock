@@ -122,7 +122,36 @@ fn scrcpy_args_disable_audio_when_requested() {
 fn running_window_key_separates_devices() {
     let a = crate::process::RunningWindowKey::new("A", "com.tencent.mm", ".Main");
     let b = crate::process::RunningWindowKey::new("B", "com.tencent.mm", ".Main");
+    let same_package_other_activity =
+        crate::process::RunningWindowKey::new("A", "com.tencent.mm", ".Other");
 
     assert_ne!(a, b);
-    assert_eq!(a.as_string(), "A|com.tencent.mm|.Main");
+    assert_eq!(a, same_package_other_activity);
+    assert_eq!(a.as_string(), "A|com.tencent.mm");
+}
+
+#[test]
+fn formats_device_display_name_from_props() {
+    assert_eq!(
+        crate::adb::format_device_display_name(
+            "SERIAL_A",
+            Some("meizu".to_string()),
+            Some("21 Pro".to_string())
+        ),
+        "meizu 21 Pro"
+    );
+    assert_eq!(
+        crate::adb::format_device_display_name("SERIAL_A", None, Some("".to_string())),
+        "SERIAL_A"
+    );
+}
+
+#[test]
+fn detects_virtual_display_support_from_help() {
+    assert!(crate::scrcpy::help_supports_virtual_display(
+        "--new-display[=[<width>x<height>][/<dpi>]]\n--start-app=name"
+    ));
+    assert!(!crate::scrcpy::help_supports_virtual_display(
+        "--window-title=text\n--start-app=name"
+    ));
 }

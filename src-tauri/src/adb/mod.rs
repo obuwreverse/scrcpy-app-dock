@@ -30,15 +30,30 @@ impl AdbAdapter {
             ));
         }
 
-        Ok(parse_adb_devices(
+        let mut devices = parse_adb_devices(
             &String::from_utf8_lossy(&output.stdout),
             default_serial,
-        ))
+        );
+
+        for device in devices.iter_mut() {
+            if device.state != DeviceState::Connected {
+                continue;
+            }
+
+            device.manufacturer = self.read_prop(&device.serial, "ro.product.manufacturer");
+            device.model = self.read_prop(&device.serial, "ro.product.model");
+            device.display_name = format_device_display_name(
+                &device.serial,
+                device.manufacturer.clone(),
+                device.model.clone(),
+            );
+        }
+
+        Ok(devices)
     }
 
     pub fn scan_apps(&self, serial: &str) -> AppResult<Vec<AppEntry>> {
-        let output = Command::new(&self.adb_path)
-            .args([
+        let primary_args = [
                 "-s",
                 serial,
                 "shell",
@@ -50,19 +65,53 @@ impl AdbAdapter {
                 "android.intent.action.MAIN",
                 "-c",
                 "android.intent.category.LAUNCHER",
-            ])
-            .output()?;
+        ];
+        let fallback_args = [
+            "-s",
+            serial,
+            "shell",
+            "pm",
+            "query-intent-activities",
+            "-a",
+            "android.intent.action.MAIN",
+            "-c",
+            "android.intent.category.LAUNCHER",
+        ];
 
-        if !output.status.success() {
+        let primary = Command::new(&self.adb_path).args(primary_args).output()?;
+
+        if primary.status.success() {
+            let apps = parse_launcher_activities(serial, &String::from_utf8_lossy(&primary.stdout));
+            if !apps.is_empty() {
+                return Ok(apps);
+            }
+        }
+
+        let fallback = Command::new(&self.adb_path).args(fallback_args).output()?;
+        if !fallback.status.success() {
             return Err(AppError::Message(
-                String::from_utf8_lossy(&output.stderr).to_string(),
+                String::from_utf8_lossy(&fallback.stderr).to_string(),
             ));
         }
 
         Ok(parse_launcher_activities(
             serial,
-            &String::from_utf8_lossy(&output.stdout),
+            &String::from_utf8_lossy(&fallback.stdout),
         ))
+    }
+
+    fn read_prop(&self, serial: &str, prop: &str) -> Option<String> {
+        let output = Command::new(&self.adb_path)
+            .args(["-s", serial, "shell", "getprop", prop])
+            .output()
+            .ok()?;
+
+        if !output.status.success() {
+            return None;
+        }
+
+        let value = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        (!value.is_empty()).then_some(value)
     }
 }
 
@@ -105,7 +154,10 @@ pub fn parse_launcher_activities(device_serial: &str, output: &str) -> Vec<AppEn
                 return None;
             }
 
-            let component = trimmed.split_whitespace().last().unwrap_or(trimmed);
+            let component = trimmed
+                .split_whitespace()
+                .find(|token| token.contains('/'))
+                .unwrap_or(trimmed);
             let (package_name, activity_name) = component.split_once('/')?;
             let label = package_name
                 .rsplit('.')
@@ -126,4 +178,24 @@ pub fn parse_launcher_activities(device_serial: &str, output: &str) -> Vec<AppEn
             })
         })
         .collect()
+}
+
+pub fn format_device_display_name(
+    serial: &str,
+    manufacturer: Option<String>,
+    model: Option<String>,
+) -> String {
+    let display_name = [manufacturer, model]
+        .into_iter()
+        .flatten()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    if display_name.is_empty() {
+        serial.to_string()
+    } else {
+        display_name
+    }
 }

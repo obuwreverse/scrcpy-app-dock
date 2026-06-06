@@ -1,3 +1,5 @@
+use tauri::Manager;
+
 pub mod adb;
 pub mod commands;
 pub mod config;
@@ -13,10 +15,15 @@ mod tests;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let project_dir = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-
     tauri::Builder::default()
-        .manage(state::AppState::new(project_dir))
+        .setup(|app| {
+            let app_config_dir = app
+                .path()
+                .app_config_dir()
+                .unwrap_or_else(|_| std::env::current_dir().unwrap_or_else(|_| ".".into()));
+            app.manage(state::AppState::new(app_config_dir));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::get_config,
             commands::update_config,

@@ -12,7 +12,7 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(project_dir: PathBuf) -> Self {
-        let config_store = ConfigStore::new(project_dir.join("config").join("app-dock.json"));
+        let config_store = ConfigStore::new(project_dir.join("app-dock.json"));
         let config = config_store.load().unwrap_or_default();
 
         Self {

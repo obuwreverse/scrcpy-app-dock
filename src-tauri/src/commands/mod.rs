@@ -1,4 +1,5 @@
 use crate::adb::AdbAdapter;
+use crate::config::{CachedAppConfig, DeviceConfig};
 use crate::error::AppResult;
 use crate::logging::append_log;
 use crate::models::{
@@ -46,11 +47,25 @@ pub fn get_runtime_status(state: State<'_, AppState>) -> RuntimeStatus {
             },
         },
         scrcpy: match scrcpy.check_version() {
-            Ok(version) => RuntimeCheck {
-                path: config.runtime.scrcpy_path,
-                available: true,
-                version: Some(version),
-                message: None,
+            Ok(version) => match scrcpy.supports_virtual_display() {
+                Ok(true) => RuntimeCheck {
+                    path: config.runtime.scrcpy_path,
+                    available: true,
+                    version: Some(version),
+                    message: None,
+                },
+                Ok(false) => RuntimeCheck {
+                    path: config.runtime.scrcpy_path,
+                    available: false,
+                    version: Some(version),
+                    message: Some("scrcpy does not advertise virtual display support".to_string()),
+                },
+                Err(error) => RuntimeCheck {
+                    path: config.runtime.scrcpy_path,
+                    available: false,
+                    version: Some(version),
+                    message: Some(error.to_string()),
+                },
             },
             Err(error) => RuntimeCheck {
                 path: config.runtime.scrcpy_path,
@@ -73,7 +88,40 @@ pub fn list_devices(state: State<'_, AppState>) -> AppResult<Vec<DeviceInfo>> {
 pub fn scan_apps(device_serial: String, state: State<'_, AppState>) -> AppResult<Vec<AppEntry>> {
     let config = state.config.lock().clone();
     let adb = AdbAdapter::new(config.runtime.adb_path);
-    adb.scan_apps(&device_serial)
+    let apps = adb.scan_apps(&device_serial)?;
+
+    {
+        let mut config = state.config.lock();
+        let device_config = config
+            .devices
+            .entry(device_serial.clone())
+            .or_insert_with(|| DeviceConfig {
+                display_name: device_serial.clone(),
+                apps: Default::default(),
+            });
+
+        for app in &apps {
+            device_config.apps.insert(
+                format!("{}/{}", app.package_name, app.activity_name),
+                CachedAppConfig {
+                    label: app.label.clone(),
+                    alias: app.alias.clone(),
+                    package_name: app.package_name.clone(),
+                    activity_name: app.activity_name.clone(),
+                    favorite: app.favorite,
+                    icon_cache_path: app.icon_cache_path.clone(),
+                },
+            );
+        }
+
+        state.config_store.save(&config)?;
+    }
+
+    append_log(
+        &state.project_dir,
+        &format!("scanned {} apps for device={device_serial}", apps.len()),
+    );
+    Ok(apps)
 }
 
 #[tauri::command]
@@ -84,10 +132,14 @@ pub fn launch_app(
 ) -> AppResult<RunningWindow> {
     let config = state.config.lock().clone();
     let adapter = ScrcpyAdapter::new(config.runtime.scrcpy_path);
+    let stderr_log_path = state
+        .project_dir
+        .join("logs")
+        .join(format!("scrcpy-{}.log", request.device_serial.replace(['\\', '/', ':'], "_")));
     let window = state
         .process_manager
         .lock()
-        .launch(&adapter, request, device_display_name)?;
+        .launch(&adapter, request, device_display_name, Some(stderr_log_path))?;
     append_log(
         &state.project_dir,
         &format!(

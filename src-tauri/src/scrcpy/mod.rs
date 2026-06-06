@@ -26,6 +26,19 @@ impl ScrcpyAdapter {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
     }
 
+    pub fn supports_virtual_display(&self) -> AppResult<bool> {
+        let output = Command::new(&self.scrcpy_path).arg("--help").output()?;
+        if !output.status.success() {
+            return Err(AppError::Message(
+                String::from_utf8_lossy(&output.stderr).to_string(),
+            ));
+        }
+
+        Ok(help_supports_virtual_display(&String::from_utf8_lossy(
+            &output.stdout,
+        )))
+    }
+
     pub fn build_args(&self, request: &LaunchRequest) -> Vec<String> {
         let mut args = vec![
             "-s".to_string(),
@@ -77,4 +90,8 @@ impl ScrcpyAdapter {
         args.extend(request.profile.extra_scrcpy_args.clone());
         args
     }
+}
+
+pub fn help_supports_virtual_display(help: &str) -> bool {
+    help.contains("--new-display") && help.contains("--start-app")
 }
