@@ -3,6 +3,7 @@ import type {
   AppConfig,
   AppEntry,
   DeviceInfo,
+  LayoutConfig,
   LaunchRequest,
   RunningWindow,
   RuntimeStatus,
@@ -42,4 +43,16 @@ export function closeWindow(id: string) {
 
 export function closeAllWindows() {
   return invoke<void>("close_all_windows");
+}
+
+export function saveLayout(name: string, windows: RunningWindow[]) {
+  return invoke<LayoutConfig>("save_layout", { name, windows });
+}
+
+export function deleteLayout(id: string) {
+  return invoke<void>("delete_layout", { id });
+}
+
+export function restoreLayout(id: string, devices: DeviceInfo[]) {
+  return invoke<RunningWindow[]>("restore_layout", { id, devices });
 }

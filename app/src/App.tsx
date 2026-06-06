@@ -2,15 +2,27 @@ import { useEffect, useMemo, useState } from "react";
 import {
   closeAllWindows,
   closeWindow,
+  deleteLayout,
   getConfig,
   getRuntimeStatus,
   launchApp,
   listDevices,
   listRunningWindows,
+  restoreLayout,
+  saveLayout,
   scanApps,
   updateConfig,
 } from "./api";
-import type { AppConfig, AppEntry, DeviceInfo, RunningWindow, RuntimeStatus } from "./types";
+import type {
+  AppConfig,
+  AppEntry,
+  CachedAppConfig,
+  DeviceInfo,
+  FavoriteAppKey,
+  LayoutConfig,
+  RunningWindow,
+  RuntimeStatus,
+} from "./types";
 
 const fallbackProfile = {
   virtualDisplay: { width: 1080, height: 2400, dpi: 420 },
@@ -29,6 +41,18 @@ function groupByDevice<T extends { deviceSerial: string }>(items: T[]) {
   }, {});
 }
 
+function appConfigKey(app: Pick<AppEntry, "packageName" | "activityName">) {
+  return `${app.packageName}/${app.activityName}`;
+}
+
+function favoriteKey(app: Pick<AppEntry, "deviceSerial" | "packageName" | "activityName">) {
+  return `${app.deviceSerial}|${app.packageName}|${app.activityName}`;
+}
+
+function favoriteToKey(favorite: FavoriteAppKey) {
+  return `${favorite.deviceSerial}|${favorite.packageName}|${favorite.activityName}`;
+}
+
 export default function App() {
   const [runtime, setRuntime] = useState<RuntimeStatus | null>(null);
   const [config, setConfig] = useState<AppConfig | null>(null);
@@ -38,6 +62,7 @@ export default function App() {
   const [apps, setApps] = useState<AppEntry[]>([]);
   const [running, setRunning] = useState<RunningWindow[]>([]);
   const [query, setQuery] = useState("");
+  const [layoutName, setLayoutName] = useState("常用布局");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -105,6 +130,99 @@ export default function App() {
     }
   }
 
+  async function updateAppConfig(
+    app: AppEntry,
+    patch: Partial<Pick<CachedAppConfig, "alias" | "favorite">>,
+    favoriteOverride?: boolean,
+  ) {
+    if (!config) return;
+
+    const key = appConfigKey(app);
+    const nextFavorite = favoriteOverride ?? patch.favorite ?? app.favorite;
+    const currentDevice = config.devices[app.deviceSerial] ?? {
+      displayName: deviceMap[app.deviceSerial]?.displayName ?? app.deviceSerial,
+      apps: {},
+    };
+    const currentApp = currentDevice.apps[key];
+    const nextCachedApp: CachedAppConfig = {
+      label: currentApp?.label ?? app.label,
+      alias: patch.alias !== undefined ? patch.alias : currentApp?.alias ?? app.alias ?? null,
+      packageName: app.packageName,
+      activityName: app.activityName,
+      favorite: nextFavorite,
+      iconCachePath: currentApp?.iconCachePath ?? app.iconCachePath ?? null,
+    };
+
+    const targetFavoriteKey = favoriteKey(app);
+    const remainingFavorites = config.favorites.filter(
+      (favorite) => favoriteToKey(favorite) !== targetFavoriteKey,
+    );
+    const nextFavorites = nextFavorite
+      ? [
+          ...remainingFavorites,
+          {
+            deviceSerial: app.deviceSerial,
+            packageName: app.packageName,
+            activityName: app.activityName,
+          },
+        ]
+      : remainingFavorites;
+
+    const nextConfig = await updateConfig({
+      ...config,
+      devices: {
+        ...config.devices,
+        [app.deviceSerial]: {
+          ...currentDevice,
+          apps: {
+            ...currentDevice.apps,
+            [key]: nextCachedApp,
+          },
+        },
+      },
+      favorites: nextFavorites,
+    });
+
+    setConfig(nextConfig);
+    setApps((current) =>
+      current.map((item) =>
+        favoriteKey(item) === targetFavoriteKey
+          ? {
+              ...item,
+              alias: nextCachedApp.alias,
+              favorite: nextFavorite,
+            }
+          : item,
+      ),
+    );
+  }
+
+  async function toggleFavorite(app: AppEntry) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await updateAppConfig(app, { favorite: !app.favorite }, !app.favorite);
+    } catch (error) {
+      setMessage(String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function editAlias(app: AppEntry) {
+    const nextAlias = window.prompt("设置 App 别名", app.alias ?? app.label);
+    if (nextAlias === null) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await updateAppConfig(app, { alias: nextAlias.trim() || null });
+    } catch (error) {
+      setMessage(String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function launch(device: DeviceInfo, app: AppEntry) {
     setBusy(true);
     setMessage(null);
@@ -140,6 +258,73 @@ export default function App() {
     setRunning([]);
   }
 
+  async function saveCurrentLayout() {
+    if (!config || running.length === 0) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const layout = await saveLayout(layoutName.trim() || "常用布局", running);
+      setConfig({
+        ...config,
+        layouts: [...config.layouts, layout],
+      });
+      setMessage(`已保存布局：${layout.name}`);
+    } catch (error) {
+      setMessage(String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function restoreSavedLayout(layout: LayoutConfig) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const windows = await restoreLayout(layout.id, devices);
+      setRunning((current) => {
+        const byId = new Map(current.map((window) => [window.id, window]));
+        for (const window of windows) byId.set(window.id, window);
+        return [...byId.values()];
+      });
+      setMessage(`已恢复 ${windows.length} 个窗口`);
+    } catch (error) {
+      setMessage(String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeLayout(layout: LayoutConfig) {
+    if (!config) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await deleteLayout(layout.id);
+      setConfig({
+        ...config,
+        layouts: config.layouts.filter((item) => item.id !== layout.id),
+      });
+    } catch (error) {
+      setMessage(String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function closeLayoutWindows(layout: LayoutConfig) {
+    const layoutKeys = new Set(
+      layout.items.map((item) => `${item.deviceSerial}|${item.packageName}`),
+    );
+    const targets = running.filter((window) =>
+      layoutKeys.has(`${window.deviceSerial}|${window.packageName}`),
+    );
+
+    for (const window of targets) {
+      await closeWindow(window.id);
+    }
+    setRunning(await listRunningWindows());
+  }
+
   useEffect(() => {
     loadConfig().catch((error) => setMessage(String(error)));
     refreshAll();
@@ -162,6 +347,7 @@ export default function App() {
   }, [apps, query]);
 
   const appsByDevice = groupByDevice(filteredApps);
+  const favoriteAppsByDevice = groupByDevice(apps.filter((app) => app.favorite));
   const runningByDevice = groupByDevice(running);
 
   return (
@@ -245,6 +431,28 @@ export default function App() {
 
         {message && <div className="message">{message}</div>}
 
+        {apps.some((app) => app.favorite) && (
+          <section className="favorites-section">
+            <h2>收藏 App</h2>
+            {Object.entries(favoriteAppsByDevice).map(([serial, favoriteApps]) => (
+              <div key={serial} className="favorite-group">
+                <span>{deviceMap[serial]?.displayName ?? serial}</span>
+                <div className="favorite-list">
+                  {favoriteApps.map((app) => (
+                    <button
+                      key={`fav-${favoriteKey(app)}`}
+                      onClick={() => launch(deviceMap[serial], app)}
+                      disabled={busy || !deviceMap[serial]}
+                    >
+                      {app.alias || app.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
+
         {devices.map((device) => (
           <section key={device.serial} className="device-group">
             <div className="group-title">
@@ -265,6 +473,12 @@ export default function App() {
                     <span>{app.packageName}</span>
                     <small>{app.activityName}</small>
                   </div>
+                  <button onClick={() => editAlias(app)} disabled={busy}>
+                    别名
+                  </button>
+                  <button onClick={() => toggleFavorite(app)} disabled={busy}>
+                    {app.favorite ? "已收藏" : "收藏"}
+                  </button>
                   <button onClick={() => launch(device, app)} disabled={busy}>
                     启动
                   </button>
@@ -300,6 +514,40 @@ export default function App() {
           </section>
         ))}
         {running.length === 0 && <p className="empty">还没有由本程序启动的窗口</p>}
+
+        <section className="layout-panel">
+          <h2>布局</h2>
+          <div className="layout-save-row">
+            <input
+              value={layoutName}
+              onChange={(event) => setLayoutName(event.target.value)}
+              placeholder="布局名称"
+            />
+            <button onClick={saveCurrentLayout} disabled={busy || running.length === 0}>
+              保存
+            </button>
+          </div>
+          <div className="layout-list">
+            {(config?.layouts ?? []).map((layout) => (
+              <article key={layout.id} className="layout-row">
+                <div>
+                  <strong>{layout.name}</strong>
+                  <span>{layout.items.length} 个窗口</span>
+                </div>
+                <button onClick={() => restoreSavedLayout(layout)} disabled={busy}>
+                  恢复
+                </button>
+                <button onClick={() => closeLayoutWindows(layout)} disabled={busy}>
+                  关闭
+                </button>
+                <button onClick={() => removeLayout(layout)} disabled={busy}>
+                  删除
+                </button>
+              </article>
+            ))}
+            {(config?.layouts ?? []).length === 0 && <p className="empty">还没有保存的布局</p>}
+          </div>
+        </section>
       </aside>
     </main>
   );

@@ -34,6 +34,9 @@ pub fn run() {
             commands::list_running_windows,
             commands::close_window,
             commands::close_all_windows,
+            commands::save_layout,
+            commands::delete_layout,
+            commands::restore_layout,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

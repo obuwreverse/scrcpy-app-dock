@@ -74,14 +74,48 @@ export type RunningWindow = {
   state: "starting" | "running" | "exited" | "failed";
 };
 
+export type FavoriteAppKey = {
+  deviceSerial: string;
+  packageName: string;
+  activityName: string;
+};
+
+export type CachedAppConfig = {
+  label: string;
+  alias?: string | null;
+  packageName: string;
+  activityName: string;
+  favorite: boolean;
+  iconCachePath?: string | null;
+};
+
+export type DeviceConfig = {
+  displayName: string;
+  apps: Record<string, CachedAppConfig>;
+};
+
+export type LayoutItemConfig = {
+  deviceSerial: string;
+  packageName: string;
+  activityName: string;
+  title: string;
+  profile: LaunchProfile;
+};
+
+export type LayoutConfig = {
+  id: string;
+  name: string;
+  items: LayoutItemConfig[];
+};
+
 export type AppConfig = {
   runtime: {
     adbPath: string;
     scrcpyPath: string;
   };
   defaultDeviceSerial?: string | null;
-  devices: Record<string, unknown>;
-  favorites: unknown[];
-  layouts: unknown[];
+  devices: Record<string, DeviceConfig>;
+  favorites: FavoriteAppKey[];
+  layouts: LayoutConfig[];
   defaults: LaunchProfile;
 };

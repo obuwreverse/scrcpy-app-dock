@@ -155,3 +155,22 @@ fn detects_virtual_display_support_from_help() {
         "--window-title=text\n--start-app=name"
     ));
 }
+
+#[test]
+fn layout_config_serializes_device_scoped_items() {
+    let layout = crate::config::LayoutConfig {
+        id: "layout-1".to_string(),
+        name: "Work".to_string(),
+        items: vec![crate::config::LayoutItemConfig {
+            device_serial: "SERIAL_A".to_string(),
+            package_name: "com.tencent.mm".to_string(),
+            activity_name: ".ui.LauncherUI".to_string(),
+            title: "WeChat".to_string(),
+            profile: LaunchProfile::default(),
+        }],
+    };
+
+    let json = serde_json::to_string(&layout).unwrap();
+    assert!(json.contains("SERIAL_A"));
+    assert!(json.contains("com.tencent.mm"));
+}

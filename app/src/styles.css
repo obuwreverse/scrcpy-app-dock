@@ -69,6 +69,7 @@ p {
 .toolbar,
 .group-title,
 .running-row,
+.layout-row,
 .app-row,
 .status-row {
   display: flex;
@@ -181,16 +182,58 @@ p {
   white-space: nowrap;
 }
 
-.running-row {
+.running-row,
+.layout-row {
   justify-content: space-between;
   border: 1px solid #e0e7ef;
   border-radius: 8px;
   padding: 8px;
 }
 
-.running-row div {
+.running-row div,
+.layout-row div {
   display: grid;
   gap: 2px;
+}
+
+.favorites-section {
+  border: 1px solid #d7dee8;
+  border-radius: 8px;
+  padding: 10px;
+  margin-bottom: 12px;
+}
+
+.favorite-group,
+.favorite-list,
+.layout-panel,
+.layout-list {
+  display: grid;
+  gap: 8px;
+}
+
+.favorite-group {
+  margin-top: 8px;
+}
+
+.favorite-group > span {
+  color: #637083;
+  font-size: 12px;
+}
+
+.favorite-list {
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+}
+
+.layout-panel {
+  border-top: 1px solid #e2e8f0;
+  margin-top: 16px;
+  padding-top: 12px;
+}
+
+.layout-save-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
 }
 
 .empty,
