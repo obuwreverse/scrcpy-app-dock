@@ -242,7 +242,8 @@ p {
   grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
 }
 
-.layout-panel {
+.layout-panel,
+.notification-panel {
   border-top: 1px solid #e2e8f0;
   margin-top: 16px;
   padding-top: 12px;
@@ -252,6 +253,34 @@ p {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
+}
+
+.notification-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.notification-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  border: 1px solid #e0e7ef;
+  border-radius: 8px;
+  padding: 8px;
+}
+
+.notification-row div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.notification-row small {
+  color: #637083;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .empty,

@@ -6,6 +6,7 @@ pub mod config;
 pub mod error;
 pub mod logging;
 pub mod models;
+pub mod notification;
 pub mod process;
 pub mod scrcpy;
 pub mod state;
@@ -37,6 +38,9 @@ pub fn run() {
             commands::save_layout,
             commands::delete_layout,
             commands::restore_layout,
+            commands::push_sms_message,
+            commands::list_sms_messages,
+            commands::clear_sms_messages,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

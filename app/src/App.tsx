@@ -2,9 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import {
   closeAllWindows,
   closeWindow,
+  clearSmsMessages,
   deleteLayout,
   getConfig,
   getRuntimeStatus,
+  listSmsMessages,
   launchApp,
   listDevices,
   listRunningWindows,
@@ -22,6 +24,7 @@ import type {
   LayoutConfig,
   RunningWindow,
   RuntimeStatus,
+  SmsMessage,
 } from "./types";
 
 const fallbackProfile = {
@@ -61,6 +64,7 @@ export default function App() {
   const [devices, setDevices] = useState<DeviceInfo[]>([]);
   const [apps, setApps] = useState<AppEntry[]>([]);
   const [running, setRunning] = useState<RunningWindow[]>([]);
+  const [smsMessages, setSmsMessages] = useState<SmsMessage[]>([]);
   const [query, setQuery] = useState("");
   const [layoutName, setLayoutName] = useState("常用布局");
   const [busy, setBusy] = useState(false);
@@ -70,14 +74,16 @@ export default function App() {
     setBusy(true);
     setMessage(null);
     try {
-      const [runtimeStatus, deviceList, windows] = await Promise.all([
+      const [runtimeStatus, deviceList, windows, messages] = await Promise.all([
         getRuntimeStatus(),
         listDevices(),
         listRunningWindows(),
+        listSmsMessages(),
       ]);
       setRuntime(runtimeStatus);
       setDevices(deviceList);
       setRunning(windows);
+      setSmsMessages(messages);
     } catch (error) {
       setMessage(String(error));
     } finally {
@@ -336,6 +342,16 @@ export default function App() {
       await closeWindow(window.id);
     }
     setRunning(await listRunningWindows());
+  }
+
+  async function clearSmsInbox() {
+    await clearSmsMessages();
+    setSmsMessages([]);
+  }
+
+  async function copySms(body: string) {
+    await navigator.clipboard.writeText(body);
+    setMessage("短信已复制");
   }
 
   useEffect(() => {
@@ -658,6 +674,28 @@ export default function App() {
           </section>
         ))}
         {running.length === 0 && <p className="empty">还没有由本程序启动的窗口</p>}
+
+        <section className="notification-panel">
+          <div className="section-header">
+            <h2>短信</h2>
+            <button onClick={clearSmsInbox} disabled={smsMessages.length === 0}>
+              清空
+            </button>
+          </div>
+          <div className="notification-list">
+            {smsMessages.map((message) => (
+              <article key={message.id} className="notification-row">
+                <div>
+                  <strong>{message.appLabel ?? "短信"}</strong>
+                  <span>{message.deviceSerial}</span>
+                  <small>{message.body}</small>
+                </div>
+                <button onClick={() => copySms(message.body)}>复制</button>
+              </article>
+            ))}
+            {smsMessages.length === 0 && <p className="empty">暂无临时短信</p>}
+          </div>
+        </section>
 
         <section className="layout-panel">
           <h2>布局</h2>

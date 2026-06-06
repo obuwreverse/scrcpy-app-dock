@@ -1,3 +1,4 @@
+use crate::notification::NotificationStore;
 use crate::config::{AppConfig, ConfigStore};
 use crate::process::ProcessManager;
 use parking_lot::Mutex;
@@ -8,6 +9,7 @@ pub struct AppState {
     pub config_store: ConfigStore,
     pub config: Mutex<AppConfig>,
     pub process_manager: Mutex<ProcessManager>,
+    pub notification_store: Mutex<NotificationStore>,
 }
 
 impl AppState {
@@ -20,6 +22,7 @@ impl AppState {
             config_store,
             config: Mutex::new(config),
             process_manager: Mutex::new(ProcessManager::default()),
+            notification_store: Mutex::new(NotificationStore::default()),
         }
     }
 }

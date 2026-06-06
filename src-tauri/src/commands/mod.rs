@@ -4,6 +4,7 @@ use crate::error::AppResult;
 use crate::logging::append_log;
 use crate::models::{
     AppEntry, DeviceInfo, LaunchRequest, RuntimeCheck, RuntimeStatus, RunningWindow,
+    SmsMessage,
 };
 use crate::scrcpy::ScrcpyAdapter;
 use crate::state::AppState;
@@ -286,4 +287,36 @@ pub fn restore_layout(
         &format!("restored {} windows from layout id={id}", restored.len()),
     );
     Ok(restored)
+}
+
+#[tauri::command]
+pub fn push_sms_message(
+    device_serial: String,
+    app_label: Option<String>,
+    body: String,
+    state: State<'_, AppState>,
+) -> SmsMessage {
+    let message = state
+        .notification_store
+        .lock()
+        .push(device_serial, app_label, body);
+    append_log(
+        &state.project_dir,
+        &format!(
+            "received sms message id={} device={}",
+            message.id, message.device_serial
+        ),
+    );
+    message
+}
+
+#[tauri::command]
+pub fn list_sms_messages(state: State<'_, AppState>) -> Vec<SmsMessage> {
+    state.notification_store.lock().list()
+}
+
+#[tauri::command]
+pub fn clear_sms_messages(state: State<'_, AppState>) {
+    state.notification_store.lock().clear();
+    append_log(&state.project_dir, "cleared sms messages");
 }

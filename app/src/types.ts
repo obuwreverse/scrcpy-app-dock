@@ -108,6 +108,14 @@ export type LayoutConfig = {
   items: LayoutItemConfig[];
 };
 
+export type SmsMessage = {
+  id: string;
+  deviceSerial: string;
+  appLabel?: string | null;
+  body: string;
+  receivedAt: string;
+};
+
 export type AppConfig = {
   runtime: {
     adbPath: string;

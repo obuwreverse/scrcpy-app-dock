@@ -180,3 +180,13 @@ pub enum RunningWindowState {
     Exited,
     Failed,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SmsMessage {
+    pub id: String,
+    pub device_serial: String,
+    pub app_label: Option<String>,
+    pub body: String,
+    pub received_at: DateTime<Utc>,
+}

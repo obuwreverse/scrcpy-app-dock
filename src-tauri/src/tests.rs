@@ -190,3 +190,16 @@ fn layout_config_serializes_device_scoped_items() {
     assert!(json.contains("SERIAL_A"));
     assert!(json.contains("com.tencent.mm"));
 }
+
+#[test]
+fn sms_store_keeps_full_message_body_without_extracting_code() {
+    let mut store = crate::notification::NotificationStore::default();
+    let message = store.push(
+        "SERIAL_A".to_string(),
+        Some("短信".to_string()),
+        "验证码 123456，5 分钟内有效".to_string(),
+    );
+
+    assert_eq!(message.body, "验证码 123456，5 分钟内有效");
+    assert_eq!(store.list()[0].body, message.body);
+}

@@ -7,6 +7,7 @@ import type {
   LaunchRequest,
   RunningWindow,
   RuntimeStatus,
+  SmsMessage,
 } from "./types";
 
 export function getConfig() {
@@ -55,4 +56,12 @@ export function deleteLayout(id: string) {
 
 export function restoreLayout(id: string, devices: DeviceInfo[]) {
   return invoke<RunningWindow[]>("restore_layout", { id, devices });
+}
+
+export function listSmsMessages() {
+  return invoke<SmsMessage[]>("list_sms_messages");
+}
+
+export function clearSmsMessages() {
+  return invoke<void>("clear_sms_messages");
 }
