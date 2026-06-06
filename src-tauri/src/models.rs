@@ -24,8 +24,17 @@ pub struct DeviceInfo {
     pub display_name: String,
     pub model: Option<String>,
     pub manufacturer: Option<String>,
+    pub display: Option<DeviceDisplay>,
     pub state: DeviceState,
     pub is_default: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceDisplay {
+    pub width: u32,
+    pub height: u32,
+    pub dpi: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

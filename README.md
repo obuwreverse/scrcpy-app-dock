@@ -7,11 +7,11 @@ Scrcpy App Dock is a Windows desktop tool for launching apps from real Android d
 - Detect adb and scrcpy.
 - List connected Android devices.
 - Scan launchable apps per device.
-- Launch selected apps with scrcpy.
+- Launch selected apps with scrcpy. New scans use the device `wm size` / `wm density` as the default virtual-display size, and open a scaled desktop window.
 - Track and close scrcpy processes started by this app.
 - Support multiple devices at the same time.
 - Save favorites, aliases, launch defaults, and layouts.
-- Try to read current notification text through ADB and show it temporarily for copying.
+- Automatically try to read current notification text through ADB and show it temporarily for copying.
 
 ## Runtime
 
@@ -36,6 +36,20 @@ npm install
 npm run tauri:dev
 ```
 
+To build only the Windows executable after `npm run build`:
+
+```powershell
+cargo build --release --manifest-path src-tauri\Cargo.toml
+```
+
+The executable is written to:
+
+```text
+src-tauri\target\release\scrcpy-app-dock.exe
+```
+
+Installer bundles are not built by default. Only run Tauri bundling when an installer is explicitly needed.
+
 Do not install extra system dependencies without confirming what they are for first.
 
 ## SMS / Notification Reading
@@ -44,7 +58,7 @@ The current Windows version does not install anything on the phone.
 
 Notification reading is best-effort only:
 
-- The desktop app runs `adb shell dumpsys notification --noredact` for the selected device.
+- The desktop app periodically runs `adb shell dumpsys notification --noredact` for connected devices.
 - If the phone exposes readable notification title/text, the app shows the full text in the `短信/通知` panel.
 - If Android or the phone ROM redacts or hides notification content, the app shows that no readable content was found.
 - Messages are kept in memory only. They are not written to config or logs.

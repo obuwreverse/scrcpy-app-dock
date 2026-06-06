@@ -1,4 +1,4 @@
-use crate::models::{AppEntry, DeviceInfo, DeviceState, LaunchProfile};
+use crate::models::{AppEntry, DeviceDisplay, DeviceInfo, DeviceState, LaunchProfile};
 
 #[test]
 fn app_entry_serializes_with_device_identity() {
@@ -25,6 +25,7 @@ fn device_info_keeps_unauthorized_state() {
         display_name: "SERIAL_B".to_string(),
         model: None,
         manufacturer: None,
+        display: None,
         state: DeviceState::Unauthorized,
         is_default: false,
     };
@@ -79,6 +80,25 @@ fn parses_brief_launcher_activity_output() {
     assert_eq!(apps[0].device_serial, "SERIAL_A");
     assert_eq!(apps[0].package_name, "com.tencent.mm");
     assert_eq!(apps[0].activity_name, ".ui.LauncherUI");
+}
+
+#[test]
+fn parses_detailed_launcher_activity_output_with_non_localized_label() {
+    let output = r#"
+  Activity #0:
+    ActivityInfo:
+      name=com.example.MainActivity
+      packageName=com.example
+      labelRes=0x0 nonLocalizedLabel=Example App icon=0x7f010001 banner=0x0
+      enabled=true exported=true
+"#;
+
+    let apps = crate::adb::parse_launcher_activities("SERIAL_A", output);
+
+    assert_eq!(apps.len(), 1);
+    assert_eq!(apps[0].label, "Example App");
+    assert_eq!(apps[0].package_name, "com.example");
+    assert_eq!(apps[0].activity_name, "com.example.MainActivity");
 }
 
 #[test]
@@ -163,6 +183,33 @@ fn formats_device_display_name_from_props() {
 }
 
 #[test]
+fn parses_device_display_metrics() {
+    assert_eq!(
+        crate::adb::parse_wm_size("Physical size: 1368x3192\n"),
+        Some((1368, 3192))
+    );
+    assert_eq!(
+        crate::adb::parse_wm_density("Physical density: 480\nOverride density: 420\n"),
+        Some(480)
+    );
+}
+
+#[test]
+fn builds_launch_profile_from_real_device_display() {
+    let profile = crate::adb::launch_profile_from_display(DeviceDisplay {
+        width: 1368,
+        height: 3192,
+        dpi: Some(480),
+    });
+
+    assert_eq!(profile.virtual_display.width, 1368);
+    assert_eq!(profile.virtual_display.height, 3192);
+    assert_eq!(profile.virtual_display.dpi, Some(480));
+    assert_eq!(profile.window.width, Some(547));
+    assert_eq!(profile.window.height, Some(1277));
+}
+
+#[test]
 fn detects_virtual_display_support_from_help() {
     assert!(crate::scrcpy::help_supports_virtual_display(
         "--new-display[=[<width>x<height>][/<dpi>]]\n--start-app=name"
@@ -202,6 +249,25 @@ fn sms_store_keeps_full_message_body_without_extracting_code() {
 
     assert_eq!(message.body, "验证码 123456，5 分钟内有效");
     assert_eq!(store.list()[0].body, message.body);
+}
+
+#[test]
+fn sms_store_deduplicates_repeated_notification_reads() {
+    let mut store = crate::notification::NotificationStore::default();
+    let first = store.push_if_new(
+        "SERIAL_A".to_string(),
+        Some("短信".to_string()),
+        "验证码 123456，5 分钟内有效".to_string(),
+    );
+    let second = store.push_if_new(
+        "SERIAL_A".to_string(),
+        Some("短信".to_string()),
+        "验证码 123456，5 分钟内有效".to_string(),
+    );
+
+    assert!(first.is_some());
+    assert!(second.is_none());
+    assert_eq!(store.list().len(), 1);
 }
 
 #[test]

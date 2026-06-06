@@ -310,8 +310,8 @@ pub fn read_device_notifications(
     let notifications = adb.read_notifications(&device_serial)?;
     let messages = notifications
         .into_iter()
-        .map(|notification| {
-            state.notification_store.lock().push(
+        .filter_map(|notification| {
+            state.notification_store.lock().push_if_new(
                 notification.device_serial,
                 notification.app_label,
                 notification.body,

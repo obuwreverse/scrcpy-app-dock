@@ -1,5 +1,5 @@
 use crate::error::{AppError, AppResult};
-use crate::models::{AppEntry, DeviceInfo, DeviceState, LaunchProfile};
+use crate::models::{AppEntry, DeviceDisplay, DeviceInfo, DeviceState, LaunchProfile};
 use std::process::Command;
 
 pub struct AdbAdapter {
@@ -54,24 +54,37 @@ impl AdbAdapter {
                 device.manufacturer.clone(),
                 device.model.clone(),
             );
+            device.display = self.read_display(&device.serial);
         }
 
         Ok(devices)
     }
 
     pub fn scan_apps(&self, serial: &str) -> AppResult<Vec<AppEntry>> {
-        let primary_args = [
+        let detailed_args = [
                 "-s",
                 serial,
                 "shell",
                 "cmd",
                 "package",
                 "query-activities",
-                "--brief",
                 "-a",
                 "android.intent.action.MAIN",
                 "-c",
                 "android.intent.category.LAUNCHER",
+        ];
+        let primary_args = [
+            "-s",
+            serial,
+            "shell",
+            "cmd",
+            "package",
+            "query-activities",
+            "--brief",
+            "-a",
+            "android.intent.action.MAIN",
+            "-c",
+            "android.intent.category.LAUNCHER",
         ];
         let fallback_args = [
             "-s",
@@ -85,10 +98,30 @@ impl AdbAdapter {
             "android.intent.category.LAUNCHER",
         ];
 
+        let launch_profile = self
+            .read_display(serial)
+            .map(launch_profile_from_display)
+            .unwrap_or_default();
+
+        let detailed = Command::new(&self.adb_path).args(detailed_args).output()?;
+
+        if detailed.status.success() {
+            let apps = with_launch_profile(
+                parse_launcher_activities(serial, &String::from_utf8_lossy(&detailed.stdout)),
+                launch_profile.clone(),
+            );
+            if !apps.is_empty() {
+                return Ok(apps);
+            }
+        }
+
         let primary = Command::new(&self.adb_path).args(primary_args).output()?;
 
         if primary.status.success() {
-            let apps = parse_launcher_activities(serial, &String::from_utf8_lossy(&primary.stdout));
+            let apps = with_launch_profile(
+                parse_launcher_activities(serial, &String::from_utf8_lossy(&primary.stdout)),
+                launch_profile.clone(),
+            );
             if !apps.is_empty() {
                 return Ok(apps);
             }
@@ -101,9 +134,9 @@ impl AdbAdapter {
             ));
         }
 
-        Ok(parse_launcher_activities(
-            serial,
-            &String::from_utf8_lossy(&fallback.stdout),
+        Ok(with_launch_profile(
+            parse_launcher_activities(serial, &String::from_utf8_lossy(&fallback.stdout)),
+            launch_profile,
         ))
     }
 
@@ -160,6 +193,27 @@ impl AdbAdapter {
         let value = String::from_utf8_lossy(&output.stdout).trim().to_string();
         (!value.is_empty()).then_some(value)
     }
+
+    fn read_display(&self, serial: &str) -> Option<DeviceDisplay> {
+        let size_output = Command::new(&self.adb_path)
+            .args(["-s", serial, "shell", "wm", "size"])
+            .output()
+            .ok()?;
+        if !size_output.status.success() {
+            return None;
+        }
+        let (width, height) = parse_wm_size(&String::from_utf8_lossy(&size_output.stdout))?;
+
+        let density_output = Command::new(&self.adb_path)
+            .args(["-s", serial, "shell", "wm", "density"])
+            .output()
+            .ok();
+        let dpi = density_output
+            .filter(|output| output.status.success())
+            .and_then(|output| parse_wm_density(&String::from_utf8_lossy(&output.stdout)));
+
+        Some(DeviceDisplay { width, height, dpi })
+    }
 }
 
 pub fn parse_adb_devices(output: &str, default_serial: Option<&str>) -> Vec<DeviceInfo> {
@@ -186,6 +240,7 @@ pub fn parse_adb_devices(output: &str, default_serial: Option<&str>) -> Vec<Devi
                 serial,
                 model: None,
                 manufacturer: None,
+                display: None,
                 state,
             })
         })
@@ -193,6 +248,10 @@ pub fn parse_adb_devices(output: &str, default_serial: Option<&str>) -> Vec<Devi
 }
 
 pub fn parse_launcher_activities(device_serial: &str, output: &str) -> Vec<AppEntry> {
+    if output.contains("ActivityInfo:") {
+        return parse_detailed_launcher_activities(device_serial, output);
+    }
+
     output
         .lines()
         .filter_map(|line| {
@@ -225,6 +284,104 @@ pub fn parse_launcher_activities(device_serial: &str, output: &str) -> Vec<AppEn
             })
         })
         .collect()
+}
+
+fn parse_detailed_launcher_activities(device_serial: &str, output: &str) -> Vec<AppEntry> {
+    let mut apps = Vec::new();
+    let mut name: Option<String> = None;
+    let mut package_name: Option<String> = None;
+    let mut label: Option<String> = None;
+
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("Activity #") {
+            push_detailed_app(
+                device_serial,
+                &mut apps,
+                name.take(),
+                package_name.take(),
+                label.take(),
+            );
+            continue;
+        }
+
+        if let Some(value) = trimmed.strip_prefix("name=") {
+            if name.is_none() {
+                name = Some(value.trim().to_string());
+            }
+            continue;
+        }
+
+        if let Some(value) = trimmed.strip_prefix("packageName=") {
+            if package_name.is_none() {
+                package_name = Some(value.trim().to_string());
+            }
+            continue;
+        }
+
+        if trimmed.contains("nonLocalizedLabel=") {
+            label = parse_non_localized_label(trimmed).or(label);
+        }
+    }
+
+    push_detailed_app(device_serial, &mut apps, name, package_name, label);
+    apps
+}
+
+fn push_detailed_app(
+    device_serial: &str,
+    apps: &mut Vec<AppEntry>,
+    name: Option<String>,
+    package_name: Option<String>,
+    label: Option<String>,
+) {
+    let Some(package_name) = package_name else {
+        return;
+    };
+    let Some(activity_name) = name else {
+        return;
+    };
+    let fallback_label = package_name
+        .rsplit('.')
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(&package_name)
+        .to_string();
+
+    apps.push(AppEntry {
+        device_serial: device_serial.to_string(),
+        label: label.unwrap_or(fallback_label),
+        alias: None,
+        package_name,
+        activity_name,
+        favorite: false,
+        icon_cache_path: None,
+        launch_defaults: LaunchProfile::default(),
+    });
+}
+
+fn parse_non_localized_label(line: &str) -> Option<String> {
+    let start = line.find("nonLocalizedLabel=")? + "nonLocalizedLabel=".len();
+    let rest = &line[start..];
+    let end = [" icon=", " banner=", " enabled="]
+        .into_iter()
+        .filter_map(|marker| rest.find(marker))
+        .min()
+        .unwrap_or(rest.len());
+    let value = rest[..end].trim();
+
+    if value.is_empty() || value.eq_ignore_ascii_case("null") {
+        None
+    } else {
+        Some(value.to_string())
+    }
+}
+
+fn with_launch_profile(mut apps: Vec<AppEntry>, profile: LaunchProfile) -> Vec<AppEntry> {
+    for app in &mut apps {
+        app.launch_defaults = profile.clone();
+    }
+    apps
 }
 
 pub fn format_device_display_name(
@@ -294,6 +451,33 @@ pub fn parse_adb_notifications(device_serial: &str, output: &str) -> Vec<AdbNoti
     );
 
     notifications
+}
+
+pub fn parse_wm_size(output: &str) -> Option<(u32, u32)> {
+    output.lines().find_map(|line| {
+        let (_, value) = line.split_once(':')?;
+        let (width, height) = value.trim().split_once('x')?;
+        Some((width.trim().parse().ok()?, height.trim().parse().ok()?))
+    })
+}
+
+pub fn parse_wm_density(output: &str) -> Option<u32> {
+    output
+        .lines()
+        .find(|line| line.trim_start().starts_with("Physical density:"))
+        .or_else(|| output.lines().find(|line| line.contains("density:")))
+        .and_then(|line| line.split_once(':'))
+        .and_then(|(_, value)| value.trim().parse().ok())
+}
+
+pub fn launch_profile_from_display(display: DeviceDisplay) -> LaunchProfile {
+    let mut profile = LaunchProfile::default();
+    profile.virtual_display.width = display.width;
+    profile.virtual_display.height = display.height;
+    profile.virtual_display.dpi = display.dpi;
+    profile.window.width = Some(((display.width as f32) * 0.4).round() as u32);
+    profile.window.height = Some(((display.height as f32) * 0.4).round() as u32);
+    profile
 }
 
 fn push_notification(

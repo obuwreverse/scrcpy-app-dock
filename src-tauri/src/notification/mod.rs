@@ -29,6 +29,25 @@ impl NotificationStore {
         message
     }
 
+    pub fn push_if_new(
+        &mut self,
+        device_serial: String,
+        app_label: Option<String>,
+        body: String,
+    ) -> Option<SmsMessage> {
+        let exists = self.messages.iter().any(|message| {
+            message.device_serial == device_serial
+                && message.app_label == app_label
+                && message.body == body
+        });
+
+        if exists {
+            None
+        } else {
+            Some(self.push(device_serial, app_label, body))
+        }
+    }
+
     pub fn list(&self) -> Vec<SmsMessage> {
         self.messages.iter().rev().cloned().collect()
     }

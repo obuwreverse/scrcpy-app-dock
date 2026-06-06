@@ -69,6 +69,7 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [layoutName, setLayoutName] = useState("常用布局");
   const [busy, setBusy] = useState(false);
+  const [autoReadNotifications, setAutoReadNotifications] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
 
   async function refreshAll() {
@@ -378,6 +379,33 @@ export default function App() {
     refreshAll();
   }, []);
 
+  useEffect(() => {
+    if (!autoReadNotifications) return;
+    const connectedDevices = devices.filter((device) => device.state === "connected");
+    if (connectedDevices.length === 0) return;
+
+    let cancelled = false;
+    async function pollNotifications() {
+      const results = await Promise.allSettled(
+        connectedDevices.map((device) => readDeviceNotifications(device.serial)),
+      );
+      const newCount = results.reduce(
+        (count, result) => count + (result.status === "fulfilled" ? result.value.length : 0),
+        0,
+      );
+      if (!cancelled && newCount > 0) {
+        setSmsMessages(await listSmsMessages());
+      }
+    }
+
+    void pollNotifications();
+    const timer = window.setInterval(() => void pollNotifications(), 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [autoReadNotifications, devices]);
+
   const deviceMap = useMemo(
     () => Object.fromEntries(devices.map((device) => [device.serial, device])),
     [devices],
@@ -428,7 +456,12 @@ export default function App() {
             >
               <strong>{device.displayName}</strong>
               <span>{device.serial}</span>
-              <small>{device.state}</small>
+              <small>
+                {device.state}
+                {device.display
+                  ? ` · ${device.display.width}x${device.display.height}/${device.display.dpi ?? "dpi"}`
+                  : ""}
+              </small>
             </button>
           ))}
           {devices.length === 0 && <p className="empty">没有检测到设备</p>}
@@ -712,6 +745,14 @@ export default function App() {
               清空
             </button>
           </div>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={autoReadNotifications}
+              onChange={(event) => setAutoReadNotifications(event.target.checked)}
+            />
+            <span>自动读取当前通知</span>
+          </label>
           <div className="notification-list">
             {smsMessages.map((message) => (
               <article key={message.id} className="notification-row">

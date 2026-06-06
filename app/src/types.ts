@@ -15,6 +15,11 @@ export type DeviceInfo = {
   displayName: string;
   model?: string | null;
   manufacturer?: string | null;
+  display?: {
+    width: number;
+    height: number;
+    dpi?: number | null;
+  } | null;
   state: "connected" | "offline" | "unauthorized";
   isDefault: boolean;
 };
