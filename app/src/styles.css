@@ -1,0 +1,194 @@
+:root {
+  color: #1f2937;
+  background: #eef2f6;
+  font-family:
+    Inter, "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  border: 1px solid #b9c3d0;
+  background: #ffffff;
+  color: #1f2937;
+  border-radius: 6px;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+input {
+  width: 100%;
+  border: 1px solid #b9c3d0;
+  border-radius: 6px;
+  padding: 9px 10px;
+  background: #ffffff;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: 280px minmax(440px, 1fr) 300px;
+  gap: 12px;
+  min-height: 100vh;
+  padding: 12px;
+}
+
+.sidebar,
+.apps-pane,
+.running-pane {
+  background: #ffffff;
+  border: 1px solid #d7dee8;
+  border-radius: 8px;
+  padding: 12px;
+  min-width: 0;
+}
+
+.section-header,
+.toolbar,
+.group-title,
+.running-row,
+.app-row,
+.status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.section-header,
+.toolbar,
+.group-title {
+  justify-content: space-between;
+}
+
+.toolbar {
+  margin-bottom: 12px;
+}
+
+.toolbar button {
+  flex: 0 0 auto;
+}
+
+.status-grid,
+.device-list,
+.app-list,
+.running-group {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.device-row {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+}
+
+.device-row span,
+.app-meta span,
+.running-row span,
+.status-row small,
+.group-title span,
+.app-meta small {
+  color: #637083;
+  font-size: 12px;
+}
+
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #c2410c;
+  flex: 0 0 auto;
+}
+
+.dot.ok {
+  background: #15803d;
+}
+
+.device-group {
+  border-top: 1px solid #e2e8f0;
+  padding-top: 12px;
+  margin-top: 12px;
+}
+
+.app-row {
+  border: 1px solid #e0e7ef;
+  border-radius: 8px;
+  padding: 8px;
+}
+
+.app-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: #dbeafe;
+  color: #1e3a8a;
+  font-weight: 700;
+}
+
+.app-meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.app-meta span,
+.app-meta small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.running-row {
+  justify-content: space-between;
+  border: 1px solid #e0e7ef;
+  border-radius: 8px;
+  padding: 8px;
+}
+
+.running-row div {
+  display: grid;
+  gap: 2px;
+}
+
+.empty,
+.message {
+  color: #637083;
+  font-size: 13px;
+  padding: 8px 0;
+}
+
+.message {
+  color: #991b1b;
+}
+
+@media (max-width: 980px) {
+  .workspace {
+    grid-template-columns: 1fr;
+  }
+}

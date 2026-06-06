@@ -1,0 +1,23 @@
+[package]
+name = "scrcpy-app-dock"
+version = "0.1.0"
+description = "Launch Android apps from real devices in independent scrcpy windows"
+authors = ["Codex"]
+edition = "2021"
+
+[lib]
+name = "scrcpy_app_dock_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+directories = "5"
+parking_lot = "0.12"
+thiserror = "1"
+uuid = { version = "1", features = ["v4", "serde"] }

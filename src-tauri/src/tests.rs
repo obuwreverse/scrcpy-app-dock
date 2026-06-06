@@ -1,0 +1,124 @@
+use crate::models::{AppEntry, DeviceInfo, DeviceState, LaunchProfile};
+
+#[test]
+fn app_entry_serializes_with_device_identity() {
+    let app = AppEntry {
+        device_serial: "SERIAL_A".to_string(),
+        label: "WeChat".to_string(),
+        alias: None,
+        package_name: "com.tencent.mm".to_string(),
+        activity_name: ".ui.LauncherUI".to_string(),
+        favorite: true,
+        icon_cache_path: None,
+        launch_defaults: LaunchProfile::default(),
+    };
+
+    let json = serde_json::to_string(&app).unwrap();
+    assert!(json.contains("SERIAL_A"));
+    assert!(json.contains("com.tencent.mm"));
+}
+
+#[test]
+fn device_info_keeps_unauthorized_state() {
+    let device = DeviceInfo {
+        serial: "SERIAL_B".to_string(),
+        display_name: "SERIAL_B".to_string(),
+        model: None,
+        manufacturer: None,
+        state: DeviceState::Unauthorized,
+        is_default: false,
+    };
+
+    assert_eq!(serde_json::to_value(device).unwrap()["state"], "unauthorized");
+}
+
+#[test]
+fn default_config_points_to_external_scrcpy_runtime() {
+    let config = crate::config::AppConfig::default();
+    assert_eq!(
+        config.runtime.scrcpy_path,
+        r"D:\tool\scrcpy-win64-v4.0\scrcpy.exe"
+    );
+    assert_eq!(config.defaults.virtual_display.width, 1080);
+}
+
+#[test]
+fn favorite_key_includes_device_serial() {
+    let key = crate::config::FavoriteAppKey {
+        device_serial: "A".to_string(),
+        package_name: "pkg".to_string(),
+        activity_name: ".Main".to_string(),
+    };
+
+    assert_eq!(key.stable_key(), "A|pkg|.Main");
+}
+
+#[test]
+fn parses_multiple_adb_devices() {
+    let output =
+        "List of devices attached\r\nSERIAL_A\tdevice\r\nSERIAL_B\tunauthorized\r\nSERIAL_C\toffline\r\n";
+    let devices = crate::adb::parse_adb_devices(output, None);
+
+    assert_eq!(devices.len(), 3);
+    assert_eq!(devices[0].serial, "SERIAL_A");
+    assert_eq!(devices[0].state, DeviceState::Connected);
+    assert_eq!(devices[1].state, DeviceState::Unauthorized);
+    assert_eq!(devices[2].state, DeviceState::Offline);
+}
+
+#[test]
+fn parses_brief_launcher_activity_output() {
+    let output = "com.tencent.mm/.ui.LauncherUI\ncom.example/.MainActivity\n";
+    let apps = crate::adb::parse_launcher_activities("SERIAL_A", output);
+
+    assert_eq!(apps.len(), 2);
+    assert_eq!(apps[0].device_serial, "SERIAL_A");
+    assert_eq!(apps[0].package_name, "com.tencent.mm");
+    assert_eq!(apps[0].activity_name, ".ui.LauncherUI");
+}
+
+#[test]
+fn scrcpy_args_include_device_and_title() {
+    let adapter =
+        crate::scrcpy::ScrcpyAdapter::new(r"D:\tool\scrcpy-win64-v4.0\scrcpy.exe".to_string());
+    let request = crate::models::LaunchRequest {
+        device_serial: "SERIAL_A".to_string(),
+        package_name: "com.tencent.mm".to_string(),
+        activity_name: ".ui.LauncherUI".to_string(),
+        title: "WeChat".to_string(),
+        profile: LaunchProfile::default(),
+    };
+
+    let args = adapter.build_args(&request);
+    assert!(args.windows(2).any(|pair| pair[0] == "-s" && pair[1] == "SERIAL_A"));
+    assert!(args
+        .windows(2)
+        .any(|pair| pair[0] == "--window-title" && pair[1] == "WeChat"));
+    assert!(args.iter().any(|arg| arg == "--new-display=1080x2400/420"));
+    assert!(args.iter().any(|arg| arg == "--start-app=+com.tencent.mm"));
+}
+
+#[test]
+fn scrcpy_args_disable_audio_when_requested() {
+    let adapter = crate::scrcpy::ScrcpyAdapter::new("scrcpy".to_string());
+    let mut request = crate::models::LaunchRequest {
+        device_serial: "SERIAL_A".to_string(),
+        package_name: "pkg".to_string(),
+        activity_name: ".Main".to_string(),
+        title: "App".to_string(),
+        profile: LaunchProfile::default(),
+    };
+    request.profile.audio.enabled = false;
+
+    let args = adapter.build_args(&request);
+    assert!(args.iter().any(|arg| arg == "--no-audio"));
+}
+
+#[test]
+fn running_window_key_separates_devices() {
+    let a = crate::process::RunningWindowKey::new("A", "com.tencent.mm", ".Main");
+    let b = crate::process::RunningWindowKey::new("B", "com.tencent.mm", ".Main");
+
+    assert_ne!(a, b);
+    assert_eq!(a.as_string(), "A|com.tencent.mm|.Main");
+}

@@ -1,0 +1,182 @@
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeStatus {
+    pub adb: RuntimeCheck,
+    pub scrcpy: RuntimeCheck,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeCheck {
+    pub path: String,
+    pub available: bool,
+    pub version: Option<String>,
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceInfo {
+    pub serial: String,
+    pub display_name: String,
+    pub model: Option<String>,
+    pub manufacturer: Option<String>,
+    pub state: DeviceState,
+    pub is_default: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum DeviceState {
+    Connected,
+    Offline,
+    Unauthorized,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AppEntry {
+    pub device_serial: String,
+    pub label: String,
+    pub alias: Option<String>,
+    pub package_name: String,
+    pub activity_name: String,
+    pub favorite: bool,
+    pub icon_cache_path: Option<String>,
+    pub launch_defaults: LaunchProfile,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchProfile {
+    pub virtual_display: VirtualDisplayDefaults,
+    pub window: WindowDefaults,
+    pub input: InputDefaults,
+    pub audio: AudioDefaults,
+    pub show_system_decorations: bool,
+    pub extra_scrcpy_args: Vec<String>,
+}
+
+impl Default for LaunchProfile {
+    fn default() -> Self {
+        Self {
+            virtual_display: VirtualDisplayDefaults::default(),
+            window: WindowDefaults::default(),
+            input: InputDefaults::default(),
+            audio: AudioDefaults::default(),
+            show_system_decorations: true,
+            extra_scrcpy_args: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct VirtualDisplayDefaults {
+    pub width: u32,
+    pub height: u32,
+    pub dpi: Option<u32>,
+}
+
+impl Default for VirtualDisplayDefaults {
+    fn default() -> Self {
+        Self {
+            width: 1080,
+            height: 2400,
+            dpi: Some(420),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowDefaults {
+    pub x: Option<i32>,
+    pub y: Option<i32>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+impl Default for WindowDefaults {
+    fn default() -> Self {
+        Self {
+            x: None,
+            y: None,
+            width: Some(420),
+            height: Some(900),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct InputDefaults {
+    pub mode: InputMode,
+    pub extra_args: Vec<String>,
+}
+
+impl Default for InputDefaults {
+    fn default() -> Self {
+        Self {
+            mode: InputMode::Default,
+            extra_args: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum InputMode {
+    Default,
+    Disabled,
+    Custom,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioDefaults {
+    pub enabled: bool,
+}
+
+impl Default for AudioDefaults {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchRequest {
+    pub device_serial: String,
+    pub package_name: String,
+    pub activity_name: String,
+    pub title: String,
+    pub profile: LaunchProfile,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RunningWindow {
+    pub id: String,
+    pub device_serial: String,
+    pub device_display_name: String,
+    pub package_name: String,
+    pub activity_name: String,
+    pub title: String,
+    pub pid: u32,
+    pub started_at: DateTime<Utc>,
+    pub profile: LaunchProfile,
+    pub state: RunningWindowState,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum RunningWindowState {
+    Starting,
+    Running,
+    Exited,
+    Failed,
+}

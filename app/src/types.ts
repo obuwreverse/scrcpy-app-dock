@@ -1,0 +1,75 @@
+export type RuntimeCheck = {
+  path: string;
+  available: boolean;
+  version?: string | null;
+  message?: string | null;
+};
+
+export type RuntimeStatus = {
+  adb: RuntimeCheck;
+  scrcpy: RuntimeCheck;
+};
+
+export type DeviceInfo = {
+  serial: string;
+  displayName: string;
+  model?: string | null;
+  manufacturer?: string | null;
+  state: "connected" | "offline" | "unauthorized";
+  isDefault: boolean;
+};
+
+export type LaunchProfile = {
+  virtualDisplay: {
+    width: number;
+    height: number;
+    dpi?: number | null;
+  };
+  window: {
+    x?: number | null;
+    y?: number | null;
+    width?: number | null;
+    height?: number | null;
+  };
+  input: {
+    mode: "default" | "disabled" | "custom";
+    extraArgs: string[];
+  };
+  audio: {
+    enabled: boolean;
+  };
+  showSystemDecorations: boolean;
+  extraScrcpyArgs: string[];
+};
+
+export type AppEntry = {
+  deviceSerial: string;
+  label: string;
+  alias?: string | null;
+  packageName: string;
+  activityName: string;
+  favorite: boolean;
+  iconCachePath?: string | null;
+  launchDefaults: LaunchProfile;
+};
+
+export type LaunchRequest = {
+  deviceSerial: string;
+  packageName: string;
+  activityName: string;
+  title: string;
+  profile: LaunchProfile;
+};
+
+export type RunningWindow = {
+  id: string;
+  deviceSerial: string;
+  deviceDisplayName: string;
+  packageName: string;
+  activityName: string;
+  title: string;
+  pid: number;
+  startedAt: string;
+  profile: LaunchProfile;
+  state: "starting" | "running" | "exited" | "failed";
+};

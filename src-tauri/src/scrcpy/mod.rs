@@ -1,0 +1,80 @@
+use crate::error::{AppError, AppResult};
+use crate::models::LaunchRequest;
+use std::process::Command;
+
+pub struct ScrcpyAdapter {
+    scrcpy_path: String,
+}
+
+impl ScrcpyAdapter {
+    pub fn new(scrcpy_path: String) -> Self {
+        Self { scrcpy_path }
+    }
+
+    pub fn path(&self) -> &str {
+        &self.scrcpy_path
+    }
+
+    pub fn check_version(&self) -> AppResult<String> {
+        let output = Command::new(&self.scrcpy_path).arg("--version").output()?;
+        if !output.status.success() {
+            return Err(AppError::Message(
+                String::from_utf8_lossy(&output.stderr).to_string(),
+            ));
+        }
+
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+
+    pub fn build_args(&self, request: &LaunchRequest) -> Vec<String> {
+        let mut args = vec![
+            "-s".to_string(),
+            request.device_serial.clone(),
+            "--window-title".to_string(),
+            request.title.clone(),
+        ];
+
+        let mut display = format!(
+            "--new-display={}x{}",
+            request.profile.virtual_display.width, request.profile.virtual_display.height
+        );
+        if let Some(dpi) = request.profile.virtual_display.dpi {
+            display.push('/');
+            display.push_str(&dpi.to_string());
+        }
+        args.push(display);
+        args.push(format!("--start-app=+{}", request.package_name));
+
+        if let Some(x) = request.profile.window.x {
+            args.push("--window-x".to_string());
+            args.push(x.to_string());
+        }
+
+        if let Some(y) = request.profile.window.y {
+            args.push("--window-y".to_string());
+            args.push(y.to_string());
+        }
+
+        if let Some(width) = request.profile.window.width {
+            args.push("--window-width".to_string());
+            args.push(width.to_string());
+        }
+
+        if let Some(height) = request.profile.window.height {
+            args.push("--window-height".to_string());
+            args.push(height.to_string());
+        }
+
+        if !request.profile.audio.enabled {
+            args.push("--no-audio".to_string());
+        }
+
+        if !request.profile.show_system_decorations {
+            args.push("--no-vd-system-decorations".to_string());
+        }
+
+        args.extend(request.profile.input.extra_args.clone());
+        args.extend(request.profile.extra_scrcpy_args.clone());
+        args
+    }
+}
