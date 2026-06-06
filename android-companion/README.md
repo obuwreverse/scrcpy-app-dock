@@ -11,3 +11,16 @@ Flow:
 5. The companion POSTs SMS notification text to the desktop bridge.
 
 The companion does not store SMS content. The desktop app keeps messages in memory only.
+
+Build from a machine with Android SDK and Gradle available:
+
+```powershell
+cd android-companion
+gradle :app:assembleDebug
+```
+
+Install:
+
+```powershell
+adb install app\build\outputs\apk\debug\app-debug.apk
+```
