@@ -18,7 +18,7 @@
 
 ## Scope Check
 
-This plan implements Phase 1 only. It intentionally does not implement app icon extraction, saved layout restore, or SMS verification-code forwarding. The Phase 1 code must still define data shapes that can grow into those features.
+This plan implements the Windows MVP only. It intentionally does not implement app icon extraction or native window focusing. SMS/notification display, when present, must use no-install ADB probing only and must fail clearly when the phone does not expose readable content.
 
 ## File Structure
 
@@ -2368,7 +2368,7 @@ Create `README.md`:
 ````markdown
 # Scrcpy App Dock
 
-Scrcpy App Dock is a Windows-first desktop tool for launching apps from real Android devices in independent scrcpy windows.
+Scrcpy App Dock is a Windows desktop tool for launching apps from real Android devices in independent scrcpy windows.
 
 ## Current MVP
 
@@ -2430,7 +2430,7 @@ Confirm in the final implementation report:
 - App icon extraction remains Phase 2.
 - Favorites and aliases remain Phase 2 unless implemented early.
 - Saved layout restore remains Phase 3.
-- SMS verification-code forwarding remains Phase 4 and likely needs Android notification-listener companion work.
+- SMS/notification reading uses no-install ADB probing only; stable phone-side listener work is outside the current Windows implementation unless separately approved.
 
 ## Self-Review
 

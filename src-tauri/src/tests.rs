@@ -205,6 +205,38 @@ fn sms_store_keeps_full_message_body_without_extracting_code() {
 }
 
 #[test]
-fn sms_bridge_port_is_stable_for_adb_reverse() {
-    assert_eq!(crate::sms_bridge::SMS_BRIDGE_PORT, 27183);
+fn parses_readable_adb_notification_text() {
+    let output = r#"
+  NotificationRecord(0x123: pkg=com.android.mms user=UserHandle{0} id=7 tag=null)
+    extras={
+      android.title=10086
+      android.text=您的验证码是 123456，请勿转发。
+    }
+  NotificationRecord(0x456: pkg=com.example.empty user=UserHandle{0} id=8 tag=null)
+    extras={
+      android.title=无内容
+    }
+"#;
+
+    let notifications = crate::adb::parse_adb_notifications("SERIAL_A", output);
+
+    assert_eq!(notifications.len(), 1);
+    assert_eq!(notifications[0].device_serial, "SERIAL_A");
+    assert_eq!(notifications[0].app_label.as_deref(), Some("com.android.mms"));
+    assert_eq!(notifications[0].body, "10086\n您的验证码是 123456，请勿转发。");
+}
+
+#[test]
+fn adb_notification_parser_ignores_redacted_or_empty_text() {
+    let output = r#"
+  NotificationRecord(0x123: pkg=com.android.mms user=UserHandle{0} id=7 tag=null)
+    extras={
+      android.title=<redacted>
+      android.text=
+    }
+"#;
+
+    let notifications = crate::adb::parse_adb_notifications("SERIAL_A", output);
+
+    assert!(notifications.is_empty());
 }

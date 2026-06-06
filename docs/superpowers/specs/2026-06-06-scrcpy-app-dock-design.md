@@ -2,9 +2,9 @@
 
 ## Summary
 
-Scrcpy App Dock is a cross-platform desktop manager for launching real Android phone apps as separate desktop windows. It uses ADB and scrcpy as external runtimes and does not modify, fork, or embed scrcpy source code. The first implementation targets Windows and keeps macOS/Linux as architectural extension points.
+Scrcpy App Dock is a Windows desktop manager for launching real Android phone apps as separate desktop windows. It uses ADB and scrcpy as external runtimes and does not modify, fork, or embed scrcpy source code. The code may keep adapter boundaries for future platforms, but the current implementation target is Windows only.
 
-The final product keeps all requested capabilities: multi-device support, app scanning, app labels and icons, independent scrcpy virtual-display windows, multiple apps in parallel, saved layouts, layout restore, managed process shutdown, local JSON configuration, logs, and temporary SMS verification-code notification forwarding. Delivery is phased so the highest-risk technical path is verified first.
+The final product keeps all requested capabilities: multi-device support, app scanning, app labels and icons, independent scrcpy virtual-display windows, multiple apps in parallel, saved layouts, layout restore, managed process shutdown, local JSON configuration, logs, and temporary SMS/notification display when available through approved no-install mechanisms. Delivery is phased so the highest-risk technical path is verified first.
 
 ## Goals
 
@@ -17,7 +17,7 @@ The final product keeps all requested capabilities: multi-device support, app sc
 - Store configuration in human-readable local JSON files.
 - Keep all adb and scrcpy command construction inside dedicated adapter layers.
 - Let scrcpy be replaced externally without changing the main application code.
-- Reserve a separate notification-forwarding subsystem for SMS verification codes.
+- Reserve a notification-reading subsystem for SMS/notification text that works without installing anything on the phone in the current Windows version.
 
 ## Non-Goals
 
@@ -27,7 +27,7 @@ The final product keeps all requested capabilities: multi-device support, app sc
 - It does not require root.
 - It does not modify Android system software.
 - It does not depend on vendor allowlists or preinstalled phone integration services.
-- The first version does not guarantee full macOS/Linux native window management.
+- The current version does not implement macOS/Linux support.
 
 ## Recommended Delivery Strategy
 
@@ -278,21 +278,21 @@ Restore behavior:
 
 ### Notification Forwarding
 
-SMS verification-code notification forwarding is a separate subsystem.
+SMS/notification reading is a separate subsystem.
 
 The desktop requirement is:
 
-- Temporarily show incoming verification-code notification content.
-- Make the code easy to copy.
-- Do not persist notification content or verification codes.
-- Logs must not store notification bodies or codes.
+- Temporarily show readable SMS/notification content.
+- Make the full message easy to copy.
+- Do not persist notification content.
+- Logs must not store notification bodies.
 
-This likely cannot be implemented reliably by scrcpy alone. Phase 4 should evaluate two options:
+Current Windows implementation constraint:
 
-1. A small Android companion app using notification-listener permission.
-2. ADB-based probing of notification/log sources, only if reliable on the target device.
-
-The Android companion approach is the most likely stable route. It should be treated as a separate phase because it adds Android-side packaging, permissions, trust, and pairing questions.
+- Do not install anything on the phone.
+- Try ADB-based probing of notification sources, specifically `adb shell dumpsys notification --noredact`.
+- If Android or the phone ROM redacts notification content, report that no readable content is available in no-install mode.
+- Stable phone-side notification listener work is explicitly outside the current implementation unless separately approved.
 
 ## Core Data Types
 
@@ -481,21 +481,21 @@ Implement:
 - Handle missing devices during restore.
 - Persist layout-specific window and virtual display parameters.
 
-### Phase 4: Verification-Code Notification Forwarding
+### Phase 4: No-Install SMS/Notification Reading
 
 Implement after technical validation:
 
-- Choose Android companion app or verified ADB approach.
+- Use verified ADB notification probing only.
 - Desktop temporary notification display.
-- Copy code action.
+- Copy full message action.
 - No persistent storage of message content.
 - Redacted logs.
 
-### Phase 5: Cross-Platform and Window Enhancements
+### Phase 5: Future Platform and Window Enhancements
 
 Implement:
 
-- macOS and Linux runtime path conventions.
+- Future platform runtime path conventions, only if requested.
 - Platform-specific process handling.
 - Platform-specific window focusing and management.
 - Optional native window positioning improvements beyond scrcpy flags.
@@ -507,7 +507,7 @@ Implement:
 - App icon extraction via ADB can be slow and may require caching.
 - Launching a specific app directly into a new virtual display may need device-specific validation.
 - OS-level window focusing for duplicate launches may require platform-specific APIs.
-- SMS notification content cannot be assumed available through ADB; Android companion app is likely required.
+- SMS/notification content cannot be assumed available through ADB; the current implementation must fail clearly when no-install access is blocked or redacted.
 
 ## Testing Strategy
 

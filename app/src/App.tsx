@@ -3,7 +3,6 @@ import {
   closeAllWindows,
   closeWindow,
   clearSmsMessages,
-  configureSmsBridge,
   deleteLayout,
   getConfig,
   getRuntimeStatus,
@@ -11,6 +10,7 @@ import {
   launchApp,
   listDevices,
   listRunningWindows,
+  readDeviceNotifications,
   restoreLayout,
   saveLayout,
   scanApps,
@@ -150,12 +150,17 @@ export default function App() {
     }
   }
 
-  async function setupSmsBridge(device: DeviceInfo) {
+  async function readNotifications(device: DeviceInfo) {
     setBusy(true);
     setMessage(null);
     try {
-      const port = await configureSmsBridge(device.serial);
-      setMessage(`短信桥接已配置：手机端发送到 127.0.0.1:${port}/sms`);
+      const messages = await readDeviceNotifications(device.serial);
+      setSmsMessages(await listSmsMessages());
+      setMessage(
+        messages.length > 0
+          ? `已读取 ${messages.length} 条当前通知`
+          : "当前设备没有暴露可读取的通知内容",
+      );
     } catch (error) {
       setMessage(String(error));
     } finally {
@@ -433,10 +438,10 @@ export default function App() {
           .map((device) => (
             <button
               key={`sms-${device.serial}`}
-              onClick={() => setupSmsBridge(device)}
+              onClick={() => readNotifications(device)}
               disabled={busy}
             >
-              配置 {device.displayName} 短信桥接
+              读取 {device.displayName} 通知
             </button>
           ))}
 
@@ -702,7 +707,7 @@ export default function App() {
 
         <section className="notification-panel">
           <div className="section-header">
-            <h2>短信</h2>
+            <h2>短信/通知</h2>
             <button onClick={clearSmsInbox} disabled={smsMessages.length === 0}>
               清空
             </button>
@@ -718,7 +723,7 @@ export default function App() {
                 <button onClick={() => copySms(message.body)}>复制</button>
               </article>
             ))}
-            {smsMessages.length === 0 && <p className="empty">暂无临时短信</p>}
+            {smsMessages.length === 0 && <p className="empty">暂无临时短信/通知</p>}
           </div>
         </section>
 

@@ -7,7 +7,6 @@ use crate::models::{
     SmsMessage,
 };
 use crate::scrcpy::ScrcpyAdapter;
-use crate::sms_bridge::SMS_BRIDGE_PORT;
 use crate::state::AppState;
 use tauri::State;
 use uuid::Uuid;
@@ -291,27 +290,6 @@ pub fn restore_layout(
 }
 
 #[tauri::command]
-pub fn push_sms_message(
-    device_serial: String,
-    app_label: Option<String>,
-    body: String,
-    state: State<'_, AppState>,
-) -> SmsMessage {
-    let message = state
-        .notification_store
-        .lock()
-        .push(device_serial, app_label, body);
-    append_log(
-        &state.project_dir,
-        &format!(
-            "received sms message id={} device={}",
-            message.id, message.device_serial
-        ),
-    );
-    message
-}
-
-#[tauri::command]
 pub fn list_sms_messages(state: State<'_, AppState>) -> Vec<SmsMessage> {
     state.notification_store.lock().list()
 }
@@ -323,13 +301,29 @@ pub fn clear_sms_messages(state: State<'_, AppState>) {
 }
 
 #[tauri::command]
-pub fn configure_sms_bridge(device_serial: String, state: State<'_, AppState>) -> AppResult<u16> {
+pub fn read_device_notifications(
+    device_serial: String,
+    state: State<'_, AppState>,
+) -> AppResult<Vec<SmsMessage>> {
     let config = state.config.lock().clone();
     let adb = AdbAdapter::new(config.runtime.adb_path);
-    adb.reverse_tcp(&device_serial, SMS_BRIDGE_PORT)?;
+    let notifications = adb.read_notifications(&device_serial)?;
+    let messages = notifications
+        .into_iter()
+        .map(|notification| {
+            state.notification_store.lock().push(
+                notification.device_serial,
+                notification.app_label,
+                notification.body,
+            )
+        })
+        .collect::<Vec<_>>();
     append_log(
         &state.project_dir,
-        &format!("configured sms bridge for device={device_serial} port={SMS_BRIDGE_PORT}"),
+        &format!(
+            "read {} adb notifications for device={device_serial}",
+            messages.len()
+        ),
     );
-    Ok(SMS_BRIDGE_PORT)
+    Ok(messages)
 }

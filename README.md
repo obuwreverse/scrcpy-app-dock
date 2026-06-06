@@ -1,6 +1,6 @@
 # Scrcpy App Dock
 
-Scrcpy App Dock is a Windows-first desktop tool for launching apps from real Android devices in independent scrcpy windows.
+Scrcpy App Dock is a Windows desktop tool for launching apps from real Android devices in independent scrcpy windows. The code keeps clean adapter boundaries, but the current implementation target is Windows only.
 
 ## Current MVP
 
@@ -11,7 +11,7 @@ Scrcpy App Dock is a Windows-first desktop tool for launching apps from real And
 - Track and close scrcpy processes started by this app.
 - Support multiple devices at the same time.
 - Save favorites, aliases, launch defaults, and layouts.
-- Show temporary SMS messages forwarded by the Android companion.
+- Try to read current notification text through ADB and show it temporarily for copying.
 
 ## Runtime
 
@@ -36,22 +36,17 @@ npm install
 npm run tauri:dev
 ```
 
-## SMS Forwarding
+Do not install extra system dependencies without confirming what they are for first.
 
-The desktop app starts a local SMS bridge on:
+## SMS / Notification Reading
 
-```text
-http://127.0.0.1:27183/sms
-```
+The current Windows version does not install anything on the phone.
 
-The Android companion source lives in `android-companion/`.
+Notification reading is best-effort only:
 
-Usage:
+- The desktop app runs `adb shell dumpsys notification --noredact` for the selected device.
+- If the phone exposes readable notification title/text, the app shows the full text in the `短信/通知` panel.
+- If Android or the phone ROM redacts or hides notification content, the app shows that no readable content was found.
+- Messages are kept in memory only. They are not written to config or logs.
 
-1. Build and install the companion APK on the phone.
-2. Open the companion and grant notification access.
-3. In Scrcpy App Dock, click `配置 ... 短信桥接` for that device.
-4. Incoming SMS-like notification text appears in the desktop `短信` panel.
-5. Click `复制` to copy the whole SMS body.
-
-The desktop app keeps SMS messages in memory only. It does not write SMS content to config or logs.
+Stable Android notification forwarding normally requires a phone-side notification listener app. That is intentionally outside the current implementation because the current boundary is phone no-install.

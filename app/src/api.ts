@@ -66,6 +66,6 @@ export function clearSmsMessages() {
   return invoke<void>("clear_sms_messages");
 }
 
-export function configureSmsBridge(deviceSerial: string) {
-  return invoke<number>("configure_sms_bridge", { deviceSerial });
+export function readDeviceNotifications(deviceSerial: string) {
+  return invoke<SmsMessage[]>("read_device_notifications", { deviceSerial });
 }

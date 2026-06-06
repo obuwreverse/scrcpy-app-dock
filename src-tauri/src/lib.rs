@@ -9,7 +9,6 @@ pub mod models;
 pub mod notification;
 pub mod process;
 pub mod scrcpy;
-pub mod sms_bridge;
 pub mod state;
 
 #[cfg(test)]
@@ -24,7 +23,6 @@ pub fn run() {
                 .app_config_dir()
                 .unwrap_or_else(|_| std::env::current_dir().unwrap_or_else(|_| ".".into()));
             let state = state::AppState::new(app_config_dir);
-            sms_bridge::start_sms_bridge(state.notification_store.clone());
             app.manage(state);
             Ok(())
         })
@@ -41,10 +39,9 @@ pub fn run() {
             commands::save_layout,
             commands::delete_layout,
             commands::restore_layout,
-            commands::push_sms_message,
             commands::list_sms_messages,
             commands::clear_sms_messages,
-            commands::configure_sms_bridge,
+            commands::read_device_notifications,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
