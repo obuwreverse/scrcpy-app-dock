@@ -1,0 +1,8 @@
+.superpowers/
+logs/
+node_modules/
+dist/
+target/
+src-tauri/target/
+config/*.local.json
+*.log
