@@ -43,7 +43,8 @@ impl Default for RuntimeConfig {
         Self {
             adb_path: r"D:\tool\scrcpy-win64-v4.0\adb.exe".to_string(),
             scrcpy_path: r"D:\tool\scrcpy-win64-v4.0\scrcpy.exe".to_string(),
-            aapt_path: r"C:\Users\obuw\AppData\Local\Android\Sdk\build-tools\35.0.0\aapt.exe".to_string(),
+            aapt_path: r"C:\Users\obuw\AppData\Local\Android\Sdk\build-tools\35.0.0\aapt.exe"
+                .to_string(),
         }
     }
 }

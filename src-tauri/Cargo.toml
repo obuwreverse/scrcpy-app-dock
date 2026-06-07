@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Launch Android apps from real devices in independent scrcpy windows"
 authors = ["Codex"]
 edition = "2021"
+default-run = "scrcpy-app-dock"
 
 [lib]
 name = "scrcpy_app_dock_lib"
@@ -22,3 +23,9 @@ parking_lot = "0.12"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 thiserror = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
+clap = { version = "4", features = ["derive"] }
+image = { version = "0.25", default-features = false, features = ["png", "webp"] }
+
+[[bin]]
+name = "debug-icons"
+path = "src/debug_icons.rs"

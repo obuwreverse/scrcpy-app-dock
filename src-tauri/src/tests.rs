@@ -576,7 +576,7 @@ fn package_with_cached_icons_does_not_need_online_metadata() {
 }
 
 #[test]
-fn app_scan_metadata_enrichment_does_not_pull_apks_or_run_external_tools() {
+fn app_scan_metadata_enrichment_includes_apk_fallback() {
     let adb_source_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src")
         .join("adb")
@@ -585,20 +585,69 @@ fn app_scan_metadata_enrichment_does_not_pull_apks_or_run_external_tools() {
     let enrich_start = source
         .find("pub fn enrich_apps_with_online_metadata")
         .expect("metadata enrichment function should exist");
-    let enrich_body = &source[enrich_start..source[enrich_start..]
-        .find("\n    fn read_prop")
-        .expect("read_prop should follow metadata enrichment")
-        + enrich_start];
+    let enrich_body = &source[enrich_start
+        ..source[enrich_start..]
+            .find("\n    fn read_prop")
+            .expect("read_prop should follow metadata enrichment")
+            + enrich_start];
 
-    assert!(!enrich_body.contains("cache_package_apk_metadata"));
-    assert!(!enrich_body.contains("cached_package_apk"));
-    assert!(!enrich_body.contains(&format!("dump_{}", "badging")));
-    assert!(!source.to_ascii_lowercase().contains(&format!("{}{}", "aa", "pt")));
-    assert!(!source.contains("pm\", \"path\""));
+    // APK fallback is now part of batch enrichment for packages that
+    // still lack cached metadata after online store scraping
+    assert!(enrich_body.contains("cache_package_apk_metadata"));
 }
 
 #[test]
-fn app_scan_restores_cached_labels_and_icons_and_defers_enrichment_to_frontend() {
+fn apk_fallback_parses_adaptive_icon_drawable_references() {
+    let xmltree = r#"
+N: android=http://schemas.android.com/apk/res/android
+  E: adaptive-icon (line=2)
+    E: background (line=3)
+      A: android:drawable(0x01010199)=@0x7f0e0003
+    E: foreground (line=4)
+      A: android:drawable(0x01010199)=@0x7f0e0004
+"#;
+
+    let icon = crate::adb::parse_adaptive_icon_drawable_refs(xmltree).unwrap();
+
+    assert_eq!(icon.background.as_deref(), Some("0x7f0e0003"));
+    assert_eq!(icon.foreground.as_deref(), Some("0x7f0e0004"));
+}
+
+#[test]
+fn apk_fallback_resolves_best_density_resource_file() {
+    let resources = r#"
+    resource 0x7f0e0003 mipmap/ic_tb_app_background
+      () (file) res/5b_.webp
+      (xhdpi) (file) res/5yw.webp
+    resource 0x7f0e0004 mipmap/ic_tb_app_foreground
+      () (file) res/nMa.webp
+      (xhdpi) (file) res/CEM.webp
+"#;
+
+    assert_eq!(
+        crate::adb::resolve_resource_file_path(resources, "0x7f0e0003").as_deref(),
+        Some("res/5yw.webp")
+    );
+    assert_eq!(
+        crate::adb::resolve_resource_file_path(resources, "0x7f0e0004").as_deref(),
+        Some("res/CEM.webp")
+    );
+}
+
+#[test]
+fn forced_apk_refresh_uses_unique_icon_cache_paths() {
+    let stable = crate::adb::apk_icon_cache_file_name("png", false);
+    let forced_a = crate::adb::apk_icon_cache_file_name("png", true);
+    let forced_b = crate::adb::apk_icon_cache_file_name("png", true);
+
+    assert_eq!(stable, "online-icon-apk.png");
+    assert!(forced_a.starts_with("online-icon-apk-"));
+    assert!(forced_a.ends_with(".png"));
+    assert_ne!(forced_a, forced_b);
+}
+
+#[test]
+fn app_scan_restores_cached_labels_and_icons_and_enrichment_moved_to_frontend() {
     let commands_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src")
         .join("commands")
@@ -608,7 +657,8 @@ fn app_scan_restores_cached_labels_and_icons_and_defers_enrichment_to_frontend()
         .find("pub async fn scan_apps")
         .expect("scan_apps command should exist");
 
-    // scan_apps no longer calls enrichment inline — that's now the frontend's job
+    // scan_apps returns fast (no inline enrichment) — the frontend runs
+    // metadata refresh in parallel after the app list renders
     assert!(!source[scan_start..].contains("enrich_apps_with_online_metadata"));
 
     // scan_apps does restore cached label and icon_path from config cache
@@ -692,6 +742,30 @@ fn app_refresh_command_is_registered_for_context_menu_refresh() {
 
     assert!(lib_source.contains("commands::refresh_app_metadata"));
     assert!(api_source.contains("refresh_app_metadata"));
+}
+
+#[test]
+fn context_menu_offers_store_and_apk_metadata_refresh_actions() {
+    let app_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("app")
+        .join("src")
+        .join("App.tsx");
+    let api_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("app")
+        .join("src")
+        .join("api.ts");
+    let app_source = std::fs::read_to_string(app_path).unwrap();
+    let api_source = std::fs::read_to_string(api_path).unwrap();
+
+    assert!(!app_source.contains(">刷新</button>"));
+    assert!(app_source.contains("由应用商店刷新"));
+    assert!(app_source.contains("由 APK 刷新"));
+    assert!(app_source.contains("refreshOneApp(appContextMenu.app, \"store\")"));
+    assert!(app_source.contains("refreshOneApp(appContextMenu.app, \"apk\")"));
+    assert!(api_source.contains("source: \"store\" | \"apk\""));
+    assert!(api_source.contains("{ deviceSerial, app, source }"));
 }
 
 #[test]

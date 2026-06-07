@@ -352,33 +352,39 @@ export default function App() {
       ]);
       showToast(`已同步 ${nextApps.length} 个 App`);
 
-      // Enrich apps that are still missing icons
+      // Enrich apps that are still missing icons — run all in parallel
       const toEnrich = nextApps.filter((app) => !app.iconCachePath);
       if (toEnrich.length > 0) {
         setEnrichState({ done: 0, total: toEnrich.length });
-        for (let i = 0; i < toEnrich.length; i++) {
-          const app = toEnrich[i];
-          try {
-            const refreshed = await refreshAppMetadata(app.deviceSerial, app);
-            setApps((current) =>
-              current.map((item) =>
-                favoriteKey(item) === favoriteKey(app)
-                  ? {
-                      ...item,
-                      ...refreshed,
-                      favorite: item.favorite,
-                      alias: item.alias,
-                      launchDefaults: item.launchDefaults,
-                      lastLaunchProfile: item.lastLaunchProfile,
-                    }
-                  : item,
-              ),
-            );
-          } catch {
-            // Best-effort per-app; one failure shouldn't stop the rest
-          }
-          setEnrichState({ done: i + 1, total: toEnrich.length });
-        }
+        const tasks = toEnrich.map((app, index) =>
+          refreshAppMetadata(app.deviceSerial, app, "store")
+            .then((refreshed) => {
+              setApps((current) =>
+                current.map((item) =>
+                  favoriteKey(item) === favoriteKey(app)
+                    ? {
+                        ...item,
+                        ...refreshed,
+                        favorite: item.favorite,
+                        alias: item.alias,
+                        launchDefaults: item.launchDefaults,
+                        lastLaunchProfile: item.lastLaunchProfile,
+                      }
+                    : item,
+                ),
+              );
+              setEnrichState((state) =>
+                state ? { ...state, done: state.done + 1 } : null,
+              );
+            })
+            .catch(() => {
+              // Best-effort per-app; one failure shouldn't stop the rest
+              setEnrichState((state) =>
+                state ? { ...state, done: state.done + 1 } : null,
+              );
+            }),
+        );
+        await Promise.allSettled(tasks);
       }
     } finally {
       setScanning(false);
@@ -503,11 +509,11 @@ export default function App() {
     await updateAppConfig(app, { favorite: !app.favorite }, !app.favorite);
   }
 
-  async function refreshOneApp(app: AppEntry) {
+  async function refreshOneApp(app: AppEntry, source: "store" | "apk") {
     setAppContextMenu(null);
     setToast(null);
     try {
-      const refreshed = await refreshAppMetadata(app.deviceSerial, app);
+      const refreshed = await refreshAppMetadata(app.deviceSerial, app, source);
       setApps((current) =>
         current.map((item) =>
           favoriteKey(item) === favoriteKey(app)
@@ -546,7 +552,7 @@ export default function App() {
           },
         };
       });
-      showToast(`${displayName(refreshed)} 已刷新`);
+      showToast(`${displayName(refreshed)} 已由${source === "store" ? "应用商店" : "APK"}刷新`);
     } catch (error) {
       showToast(String(error));
     }
@@ -952,7 +958,8 @@ export default function App() {
             {appContextMenu.app.favorite ? "取消收藏" : "收藏"}
           </button>
           <button onClick={() => void editAlias(appContextMenu.app)}>改名</button>
-          <button onClick={() => void refreshOneApp(appContextMenu.app)}>刷新</button>
+          <button onClick={() => void refreshOneApp(appContextMenu.app, "store")}>由应用商店刷新</button>
+          <button onClick={() => void refreshOneApp(appContextMenu.app, "apk")}>由 APK 刷新</button>
           <button onClick={() => { setAppContextMenu(null); showToast(appContextMenu.app.packageName); }}>查看包名</button>
         </div>
       )}

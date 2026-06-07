@@ -1,5 +1,4 @@
-use crate::adb::AdbAdapter;
-use crate::adb::canonical_adb_device_identity;
+use crate::adb::{canonical_adb_device_identity, AdbAdapter, AppMetadataRefreshSource};
 use crate::config::{CachedAppConfig, DeviceConfig, LayoutConfig, LayoutItemConfig};
 use crate::error::{AppError, AppResult};
 use crate::logging::append_log;
@@ -87,7 +86,7 @@ fn build_runtime_status(config: crate::config::AppConfig) -> RuntimeStatus {
 pub async fn list_devices(state: State<'_, AppState>) -> AppResult<Vec<DeviceInfo>> {
     let config = state.config.lock().clone();
     run_blocking(move || {
-        let adb = AdbAdapter::new_with_aapt(config.runtime.adb_path, config.runtime.aapt_path);
+        let adb = AdbAdapter::new(config.runtime.adb_path.clone());
         adb.list_devices(config.default_device_serial.as_deref())
     })
     .await
@@ -187,19 +186,30 @@ pub async fn scan_apps(
 pub async fn refresh_app_metadata(
     device_serial: String,
     app: AppEntry,
+    source: String,
     state: State<'_, AppState>,
 ) -> AppResult<AppEntry> {
+    let refresh_source = match source.as_str() {
+        "store" => AppMetadataRefreshSource::Store,
+        "apk" => AppMetadataRefreshSource::Apk,
+        _ => {
+            return Err(AppError::Message(format!(
+                "unknown metadata refresh source: {source}"
+            )));
+        }
+    };
     let config = state.config.lock().clone();
     let project_dir = state.project_dir.clone();
     let refresh_device_serial = device_serial.clone();
     let aapt_path = config.runtime.aapt_path.clone();
     let refreshed = run_blocking(move || {
-        let adb = AdbAdapter::new_with_aapt(config.runtime.adb_path, config.runtime.aapt_path);
-        Ok(adb.refresh_app_online_metadata(
+        let adb = AdbAdapter::new(config.runtime.adb_path.clone());
+        Ok(adb.refresh_app_metadata(
             &refresh_device_serial,
             &app,
             &project_dir.join("app-metadata"),
             &aapt_path,
+            refresh_source,
         ))
     })
     .await?;
@@ -222,7 +232,9 @@ pub async fn refresh_app_metadata(
             key,
             CachedAppConfig {
                 label: refreshed.label.clone(),
-                alias: current.and_then(|cached| cached.alias.clone()).or(refreshed.alias.clone()),
+                alias: current
+                    .and_then(|cached| cached.alias.clone())
+                    .or(refreshed.alias.clone()),
                 package_name: refreshed.package_name.clone(),
                 activity_name: refreshed.activity_name.clone(),
                 favorite: refreshed.favorite,
@@ -236,8 +248,8 @@ pub async fn refresh_app_metadata(
     append_log(
         &state.project_dir,
         &format!(
-            "refreshed metadata device={} package={}",
-            device_serial, refreshed.package_name
+            "refreshed metadata source={} device={} package={}",
+            source, device_serial, refreshed.package_name
         ),
     );
     Ok(refreshed)
@@ -307,15 +319,14 @@ fn persist_window_profiles(
     let mut changed = false;
     let mut config = state.config.lock();
     for window in windows {
-        let device_config =
-            config
-                .devices
-                .entry(canonical_adb_device_identity(&window.device_serial))
-                .or_insert_with(|| DeviceConfig {
-                    display_name: window.device_display_name.clone(),
-                    apps: Default::default(),
-                    app_order: Default::default(),
-                });
+        let device_config = config
+            .devices
+            .entry(canonical_adb_device_identity(&window.device_serial))
+            .or_insert_with(|| DeviceConfig {
+                display_name: window.device_display_name.clone(),
+                apps: Default::default(),
+                app_order: Default::default(),
+            });
         let key = format!("{}/{}", window.package_name, window.activity_name);
         let app_config = device_config
             .apps
@@ -460,7 +471,7 @@ pub async fn read_device_notifications(
     let notification_store = state.notification_store.clone();
     let project_dir = state.project_dir.clone();
     run_blocking(move || {
-        let adb = AdbAdapter::new_with_aapt(config.runtime.adb_path, config.runtime.aapt_path);
+        let adb = AdbAdapter::new(config.runtime.adb_path.clone());
         let notifications = adb.read_notifications(&device_serial)?;
         let messages = notifications
             .into_iter()

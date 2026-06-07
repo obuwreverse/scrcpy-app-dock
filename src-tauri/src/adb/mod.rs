@@ -8,10 +8,9 @@ use std::time::Duration;
 
 pub struct AdbAdapter {
     adb_path: String,
-    aapt_path: String,
 }
 
-pub(crate) const ONLINE_METADATA_PARSER_VERSION: u32 = 4;
+pub(crate) const ONLINE_METADATA_PARSER_VERSION: u32 = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdbNotification {
@@ -38,6 +37,12 @@ pub(crate) struct OnlineAppMetadata {
     pub icon_cache_path: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppMetadataRefreshSource {
+    Store,
+    Apk,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct HtmlImageCandidate {
     src: String,
@@ -54,13 +59,27 @@ struct HtmlTextCandidate {
     offset: usize,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AdaptiveIconDrawableRefs {
+    pub background: Option<String>,
+    pub foreground: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ApkResourceValue {
+    file_path: Option<String>,
+    color: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum AdaptiveIconLayer {
+    File(String),
+    Color(String),
+}
+
 impl AdbAdapter {
     pub fn new(adb_path: String) -> Self {
-        Self { adb_path, aapt_path: String::new() }
-    }
-
-    pub fn new_with_aapt(adb_path: String, aapt_path: String) -> Self {
-        Self { adb_path, aapt_path }
+        Self { adb_path }
     }
 
     pub fn check(&self) -> AppResult<String> {
@@ -238,65 +257,55 @@ impl AdbAdapter {
         serial: &str,
         apps: &mut [AppEntry],
         cache_dir: &Path,
+        aapt_path: &str,
     ) {
-        self.enrich_apps_from_online_metadata(serial, apps, cache_dir);
+        self.enrich_apps_from_online_metadata(serial, apps, cache_dir, aapt_path);
     }
 
-    pub fn refresh_app_online_metadata(
+    pub fn refresh_app_metadata(
         &self,
         serial: &str,
         app: &AppEntry,
         cache_dir: &Path,
         aapt_path: &str,
+        source: AppMetadataRefreshSource,
     ) -> AppEntry {
         let package_dir = package_metadata_dir(cache_dir, serial, &app.package_name);
         let mut refreshed = app.clone();
 
-        // First try cache — if metadata already exists, no need to fetch again
-        if let Some(cached) = read_cached_online_metadata(&package_dir) {
-            if let Some(label) = cached.label {
-                refreshed.label = label;
+        match source {
+            AppMetadataRefreshSource::Store if !app.package_name.starts_with("com.android.") => {
+                let client = reqwest::blocking::Client::builder()
+                    .timeout(Duration::from_secs(2))
+                    .user_agent("scrcpy-app-dock/0.1")
+                    .build()
+                    .ok();
+                if let Some(client) = client.as_ref() {
+                    if let Some(metadata) = cache_package_online_metadata_with_client(
+                        client,
+                        &app.package_name,
+                        &package_dir,
+                    ) {
+                        apply_metadata_to_app(&mut refreshed, metadata);
+                    }
+                }
             }
-            if let Some(icon_cache_path) = cached.icon_cache_path {
-                refreshed.icon_cache_path = Some(icon_cache_path);
+            AppMetadataRefreshSource::Store => {}
+            AppMetadataRefreshSource::Apk if !aapt_path.is_empty() => {
+                if let Some(metadata) = cache_package_apk_metadata(
+                    &self.adb_path,
+                    aapt_path,
+                    serial,
+                    &app.package_name,
+                    &package_dir,
+                    true,
+                ) {
+                    apply_metadata_to_app(&mut refreshed, metadata);
+                }
             }
-            return refreshed;
+            AppMetadataRefreshSource::Apk => {}
         }
 
-        // For com.android.* packages, skip online stores and fall back to APK directly
-        let needs_apk_fallback = app.package_name.starts_with("com.android.");
-
-        if !needs_apk_fallback {
-            if let Some(metadata) = cache_package_online_metadata(&app.package_name, &package_dir) {
-                if let Some(label) = metadata.label {
-                    refreshed.label = label;
-                }
-                if let Some(icon_cache_path) = metadata.icon_cache_path {
-                    refreshed.icon_cache_path = Some(icon_cache_path);
-                }
-                if refreshed.icon_cache_path.is_some() || refreshed.label != app.package_name {
-                    return refreshed;
-                }
-            }
-        }
-
-        // Fallback: extract label and icon from APK via aapt
-        if !aapt_path.is_empty() {
-            if let Some(metadata) = cache_package_apk_metadata(
-                &self.adb_path,
-                aapt_path,
-                serial,
-                &app.package_name,
-                &package_dir,
-            ) {
-                if let Some(label) = metadata.label {
-                    refreshed.label = label;
-                }
-                if let Some(icon_cache_path) = metadata.icon_cache_path {
-                    refreshed.icon_cache_path = Some(icon_cache_path);
-                }
-            }
-        }
         refreshed
     }
 
@@ -305,15 +314,17 @@ impl AdbAdapter {
         serial: &str,
         apps: &mut [AppEntry],
         cache_dir: &Path,
+        aapt_path: &str,
     ) {
         cleanup_legacy_device_metadata_dirs(cache_dir, serial, apps);
 
-        // Collect unique uncached packages that need online metadata
+        // Phase 1: HTML scraping for packages that need it
         let packages_needing_fetch: Vec<String> = {
             let mut seen = std::collections::BTreeSet::new();
             apps.iter()
                 .map(|app| app.package_name.clone())
                 .filter(|name| seen.insert(name.clone()))
+                .filter(|name| !name.starts_with("com.android."))
                 .filter(|name| package_needs_online_metadata(apps, name))
                 .filter(|name| {
                     let package_dir = package_metadata_dir(cache_dir, serial, name);
@@ -322,7 +333,6 @@ impl AdbAdapter {
                 .collect()
         };
 
-        // Fetch all uncached packages in parallel
         if !packages_needing_fetch.is_empty() {
             let shared_client = reqwest::blocking::Client::builder()
                 .timeout(Duration::from_secs(2))
@@ -330,18 +340,61 @@ impl AdbAdapter {
                 .build()
                 .ok();
             std::thread::scope(|scope| {
-                let Some(client) = shared_client.as_ref() else { return };
+                let Some(client) = shared_client.as_ref() else {
+                    return;
+                };
                 for package_name in &packages_needing_fetch {
                     let package_dir = package_metadata_dir(cache_dir, serial, package_name);
                     scope.spawn(move || {
                         let _ = fs::create_dir_all(&package_dir);
-                        cache_package_online_metadata_with_client(client, package_name, &package_dir);
+                        cache_package_online_metadata_with_client(
+                            client,
+                            package_name,
+                            &package_dir,
+                        );
                     });
                 }
             });
         }
 
-        // Read results from cache and apply
+        // Phase 2: APK fallback for packages still without cached metadata.
+        // This covers com.android.* system packages as well as apps whose
+        // online store scraping produced no label or icon.
+        if !aapt_path.is_empty() {
+            let packages_needing_apk: Vec<String> = {
+                let mut seen = std::collections::BTreeSet::new();
+                apps.iter()
+                    .map(|app| app.package_name.clone())
+                    .filter(|name| seen.insert(name.clone()))
+                    .filter(|name| package_needs_online_metadata(apps, name))
+                    .filter(|name| {
+                        let package_dir = package_metadata_dir(cache_dir, serial, name);
+                        read_cached_online_metadata(&package_dir).is_none()
+                    })
+                    .collect()
+            };
+
+            if !packages_needing_apk.is_empty() {
+                let adb_path = &self.adb_path;
+                std::thread::scope(|scope| {
+                    for package_name in &packages_needing_apk {
+                        let package_dir = package_metadata_dir(cache_dir, serial, package_name);
+                        scope.spawn(move || {
+                            let _ = cache_package_apk_metadata(
+                                adb_path,
+                                aapt_path,
+                                serial,
+                                package_name,
+                                &package_dir,
+                                false,
+                            );
+                        });
+                    }
+                });
+            }
+        }
+
+        // Apply cached results (from Phase 1 HTML, Phase 2 APK, or pre-existing cache)
         let mut metadata_by_package = std::collections::BTreeMap::new();
         for package_name in apps.iter().map(|app| app.package_name.clone()) {
             if metadata_by_package.contains_key(&package_name) {
@@ -423,6 +476,15 @@ pub(crate) fn package_needs_online_metadata(apps: &[AppEntry], package_name: &st
         })
 }
 
+fn apply_metadata_to_app(app: &mut AppEntry, metadata: OnlineAppMetadata) {
+    if let Some(label) = metadata.label {
+        app.label = label;
+    }
+    if let Some(icon_cache_path) = metadata.icon_cache_path {
+        app.icon_cache_path = Some(icon_cache_path);
+    }
+}
+
 fn hidden_command(program: &str) -> Command {
     let mut command = Command::new(program);
     #[cfg(windows)]
@@ -439,38 +501,37 @@ pub fn parse_adb_devices(output: &str, default_serial: Option<&str>) -> Vec<Devi
     let mut devices = Vec::new();
 
     for device in output.lines().filter_map(|line| {
-            let trimmed = line.trim();
-            if trimmed.is_empty() || trimmed.starts_with("List of devices") {
-                return None;
-            }
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with("List of devices") {
+            return None;
+        }
 
-            let mut parts = trimmed.split_whitespace();
-            let serial = parts.next()?.to_string();
-            let raw_state = parts.next().unwrap_or("offline");
-            let state = match raw_state {
-                "device" => DeviceState::Connected,
-                "unauthorized" => DeviceState::Unauthorized,
-                _ => DeviceState::Offline,
-            };
+        let mut parts = trimmed.split_whitespace();
+        let serial = parts.next()?.to_string();
+        let raw_state = parts.next().unwrap_or("offline");
+        let state = match raw_state {
+            "device" => DeviceState::Connected,
+            "unauthorized" => DeviceState::Unauthorized,
+            _ => DeviceState::Offline,
+        };
 
-            Some(DeviceInfo {
-                display_name: serial.clone(),
-                is_default: default_serial == Some(serial.as_str())
-                    || default_identity
-                        .as_ref()
-                        .is_some_and(|identity| identity == &canonical_adb_device_identity(&serial)),
-                serial,
-                model: None,
-                manufacturer: None,
-                display: None,
-                state,
-            })
-        }) {
+        Some(DeviceInfo {
+            display_name: serial.clone(),
+            is_default: default_serial == Some(serial.as_str())
+                || default_identity
+                    .as_ref()
+                    .is_some_and(|identity| identity == &canonical_adb_device_identity(&serial)),
+            serial,
+            model: None,
+            manufacturer: None,
+            display: None,
+            state,
+        })
+    }) {
         let identity = canonical_adb_device_identity(&device.serial);
-        if let Some(index) = devices
-            .iter()
-            .position(|existing: &DeviceInfo| canonical_adb_device_identity(&existing.serial) == identity)
-        {
+        if let Some(index) = devices.iter().position(|existing: &DeviceInfo| {
+            canonical_adb_device_identity(&existing.serial) == identity
+        }) {
             if prefer_adb_device(&device, &devices[index]) {
                 devices[index] = device;
             } else if device.is_default {
@@ -759,19 +820,6 @@ pub(crate) fn parse_online_app_metadata_source(
     })
 }
 
-fn cache_package_online_metadata(
-    package_name: &str,
-    package_dir: &Path,
-) -> Option<OnlineAppMetadata> {
-    fs::create_dir_all(package_dir).ok()?;
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(2))
-        .user_agent("scrcpy-app-dock/0.1")
-        .build()
-        .ok()?;
-    cache_package_online_metadata_with_client(&client, package_name, package_dir)
-}
-
 fn cache_package_online_metadata_with_client(
     client: &reqwest::blocking::Client,
     package_name: &str,
@@ -793,9 +841,8 @@ fn cache_package_online_metadata_with_client(
             continue;
         };
         if let Some(icon_url) = metadata.icon_url.as_deref() {
-            metadata.icon_cache_path =
-                cache_online_icon(&client, package_dir, source, icon_url)
-                    .map(|path| path.to_string_lossy().to_string());
+            metadata.icon_cache_path = cache_online_icon(&client, package_dir, source, icon_url)
+                .map(|path| path.to_string_lossy().to_string());
         }
 
         if metadata.label.is_some() || metadata.icon_cache_path.is_some() {
@@ -814,7 +861,11 @@ fn fetch_online_metadata_html(
 ) -> Option<String> {
     let url = online_metadata_url(source, package_name);
     let response = client.get(url).send().ok()?;
-    response.status().is_success().then_some(response).and_then(|response| response.text().ok())
+    response
+        .status()
+        .is_success()
+        .then_some(response)
+        .and_then(|response| response.text().ok())
 }
 
 fn online_metadata_url(source: OnlineAppMetadataSource, package_name: &str) -> String {
@@ -904,7 +955,9 @@ fn parse_online_label(source: OnlineAppMetadataSource, html: &str) -> Option<Str
     let tags: &[&str] = match source {
         OnlineAppMetadataSource::Meizu => &["h3", "h1", "title"],
         OnlineAppMetadataSource::Xiaomi => &["h3", "h1", "title"],
-        OnlineAppMetadataSource::Myapp | OnlineAppMetadataSource::GooglePlay => &["h1", "h3", "title"],
+        OnlineAppMetadataSource::Myapp | OnlineAppMetadataSource::GooglePlay => {
+            &["h1", "h3", "title"]
+        }
         OnlineAppMetadataSource::ApkFallback => &["h1", "h3", "title"],
     };
 
@@ -927,7 +980,13 @@ fn parse_online_label(source: OnlineAppMetadataSource, html: &str) -> Option<Str
         .into_iter()
         .filter_map(|candidate| {
             let label = clean_online_label(source, &candidate.text)?;
-            let score = online_label_score(source, &candidate, &label, icon_hint_offset, &image_alt_labels);
+            let score = online_label_score(
+                source,
+                &candidate,
+                &label,
+                icon_hint_offset,
+                &image_alt_labels,
+            );
             (score > 0).then_some((score, label))
         })
         .max_by_key(|(score, _)| *score)
@@ -947,9 +1006,7 @@ fn clean_online_label(source: OnlineAppMetadataSource, value: &str) -> Option<St
         }
     }
 
-    if label.is_empty()
-        || label.contains("应用商店")
-        || label.eq_ignore_ascii_case("google play")
+    if label.is_empty() || label.contains("应用商店") || label.eq_ignore_ascii_case("google play")
     {
         None
     } else {
@@ -1039,7 +1096,12 @@ fn online_icon_url_score(
         .unwrap_or("")
         .to_ascii_lowercase();
     let alt_matches_label = label
-        .and_then(|label| candidate.alt.as_deref().map(|alt| image_alt_matches_label(alt, label)))
+        .and_then(|label| {
+            candidate
+                .alt
+                .as_deref()
+                .map(|alt| image_alt_matches_label(alt, label))
+        })
         .unwrap_or(false);
     let mut score = 0;
     if lower.contains("store-logo")
@@ -1378,6 +1440,400 @@ fn sanitize_path_segment(value: &str) -> String {
         .collect()
 }
 
+pub(crate) fn parse_adaptive_icon_drawable_refs(xmltree: &str) -> Option<AdaptiveIconDrawableRefs> {
+    if !xmltree.contains("E: adaptive-icon") {
+        return None;
+    }
+
+    let mut current_layer: Option<&str> = None;
+    let mut refs = AdaptiveIconDrawableRefs {
+        background: None,
+        foreground: None,
+    };
+
+    for line in xmltree.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("E: background") {
+            current_layer = Some("background");
+            continue;
+        }
+        if trimmed.starts_with("E: foreground") {
+            current_layer = Some("foreground");
+            continue;
+        }
+        if trimmed.starts_with("E: monochrome") || trimmed.starts_with("E: ") {
+            current_layer = None;
+            continue;
+        }
+
+        if !trimmed.contains("android:drawable") {
+            continue;
+        }
+        let Some(resource_id) = parse_resource_ref_from_xmltree_attr(trimmed) else {
+            continue;
+        };
+        match current_layer {
+            Some("background") => refs.background = Some(resource_id),
+            Some("foreground") => refs.foreground = Some(resource_id),
+            _ => {}
+        }
+    }
+
+    if refs.background.is_some() || refs.foreground.is_some() {
+        Some(refs)
+    } else {
+        None
+    }
+}
+
+fn parse_drawable_or_src_ref(xmltree: &str) -> Option<String> {
+    xmltree.lines().find_map(|line| {
+        let trimmed = line.trim();
+        if trimmed.contains("android:drawable") || trimmed.contains("android:src") {
+            parse_resource_ref_from_xmltree_attr(trimmed)
+        } else {
+            None
+        }
+    })
+}
+
+fn parse_resource_ref_from_xmltree_attr(line: &str) -> Option<String> {
+    let marker = "=@";
+    let start = line.find(marker)? + marker.len();
+    let rest = &line[start..];
+    let end = rest
+        .find(|ch: char| ch.is_whitespace() || ch == ')' || ch == ',')
+        .unwrap_or(rest.len());
+    let value = rest[..end].trim();
+    if value.starts_with("0x") {
+        Some(value.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn resolve_resource_file_path(resources: &str, resource_id: &str) -> Option<String> {
+    resolve_apk_resource_value(resources, resource_id).and_then(|value| value.file_path)
+}
+
+fn resolve_apk_resource_value(resources: &str, resource_id: &str) -> Option<ApkResourceValue> {
+    let resource_id = resource_id.to_ascii_lowercase();
+    let mut in_resource = false;
+    let mut file_candidates: Vec<(u32, String)> = Vec::new();
+    let mut color: Option<String> = None;
+
+    for line in resources.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("resource 0x") {
+            if in_resource {
+                break;
+            }
+            in_resource = trimmed
+                .to_ascii_lowercase()
+                .starts_with(&format!("resource {resource_id} "));
+            continue;
+        }
+        if !in_resource {
+            continue;
+        }
+
+        if let Some(path) = parse_resource_file_line(trimmed) {
+            file_candidates.push((resource_density_score(trimmed), path));
+            continue;
+        }
+        if color.is_none() {
+            color = parse_resource_color_line(trimmed);
+        }
+    }
+
+    file_candidates.sort_by(|a, b| b.0.cmp(&a.0));
+    let file_path = file_candidates.into_iter().next().map(|(_, path)| path);
+    if file_path.is_some() || color.is_some() {
+        Some(ApkResourceValue { file_path, color })
+    } else {
+        None
+    }
+}
+
+fn parse_resource_file_line(line: &str) -> Option<String> {
+    let marker = "(file) ";
+    let start = line.find(marker)? + marker.len();
+    let rest = &line[start..];
+    let end = rest.find(" type=").unwrap_or(rest.len());
+    let path = rest[..end].trim();
+    if path.starts_with("res/") {
+        Some(path.to_string())
+    } else {
+        None
+    }
+}
+
+fn parse_resource_color_line(line: &str) -> Option<String> {
+    let value = line.split_whitespace().find(|part| {
+        part.starts_with('#')
+            && (part.len() == 7 || part.len() == 9)
+            && part[1..].chars().all(|ch| ch.is_ascii_hexdigit())
+    })?;
+    Some(value.to_string())
+}
+
+fn resource_density_score(line: &str) -> u32 {
+    let Some(start) = line.find('(') else {
+        return 0;
+    };
+    let Some(end) = line[start + 1..].find(')') else {
+        return 0;
+    };
+    let qualifiers = &line[start + 1..start + 1 + end];
+    if qualifiers.is_empty() {
+        return 0;
+    }
+    if qualifiers.contains("xxxhdpi") {
+        return 640;
+    }
+    if qualifiers.contains("xxhdpi") {
+        return 480;
+    }
+    if qualifiers.contains("xhdpi") {
+        return 320;
+    }
+    if qualifiers.contains("hdpi") {
+        return 240;
+    }
+    if qualifiers.contains("mdpi") {
+        return 160;
+    }
+    if qualifiers.contains("ldpi") {
+        return 120;
+    }
+    1
+}
+
+fn is_image_resource_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.ends_with(".png")
+        || lower.ends_with(".webp")
+        || lower.ends_with(".jpg")
+        || lower.ends_with(".jpeg")
+}
+
+fn image_extension(path: &str) -> &'static str {
+    let lower = path.to_ascii_lowercase();
+    if lower.ends_with(".webp") {
+        "webp"
+    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        "jpg"
+    } else {
+        "png"
+    }
+}
+
+pub(crate) fn apk_icon_cache_file_name(extension: &str, force_unique: bool) -> String {
+    if force_unique {
+        format!("online-icon-apk-{}.{}", uuid::Uuid::new_v4(), extension)
+    } else {
+        format!("online-icon-apk.{extension}")
+    }
+}
+
+fn aapt2_path_from_aapt(aapt_path: &str) -> PathBuf {
+    let mut path = PathBuf::from(aapt_path);
+    path.set_file_name(if cfg!(windows) { "aapt2.exe" } else { "aapt2" });
+    path
+}
+
+fn extract_apk_file(apk_path: &Path, output_dir: &Path, file_path: &str) -> Option<PathBuf> {
+    let extracted = output_dir.join(file_path.trim_start_matches('/'));
+    if extracted.exists() {
+        return Some(extracted);
+    }
+    let status = hidden_command("tar.exe")
+        .args(["-xf", &apk_path.to_string_lossy(), "-C"])
+        .arg(output_dir)
+        .arg(file_path.trim_start_matches('/'))
+        .output()
+        .ok()?;
+    if status.status.success() && extracted.exists() {
+        Some(extracted)
+    } else {
+        None
+    }
+}
+
+fn resolve_adaptive_icon_layer(
+    aapt_path: &str,
+    apk_path: &Path,
+    resources: &str,
+    resource_id: &str,
+    depth: u8,
+) -> Option<AdaptiveIconLayer> {
+    if depth > 3 {
+        return None;
+    }
+    let value = resolve_apk_resource_value(resources, resource_id)?;
+    if let Some(path) = value.file_path {
+        if is_image_resource_path(&path) {
+            return Some(AdaptiveIconLayer::File(path));
+        }
+        if path.to_ascii_lowercase().ends_with(".xml") {
+            let xmltree_output = hidden_command(aapt_path)
+                .arg("dump")
+                .arg("xmltree")
+                .arg(apk_path)
+                .arg(&path)
+                .output()
+                .ok()?;
+            if !xmltree_output.status.success() {
+                return None;
+            }
+            let xmltree = String::from_utf8_lossy(&xmltree_output.stdout);
+            let nested_id = parse_drawable_or_src_ref(&xmltree)?;
+            return resolve_adaptive_icon_layer(
+                aapt_path,
+                apk_path,
+                resources,
+                &nested_id,
+                depth + 1,
+            );
+        }
+    }
+    value.color.map(AdaptiveIconLayer::Color)
+}
+
+fn compose_adaptive_icon_png(
+    background: Option<&Path>,
+    background_color: Option<&str>,
+    foreground: &Path,
+    target_icon: &Path,
+) -> Option<PathBuf> {
+    if target_icon.exists() {
+        return Some(target_icon.to_path_buf());
+    }
+
+    let foreground_image = image::open(foreground).ok()?.to_rgba8();
+    let mut composed = if let Some(background) = background {
+        let mut background_image = image::open(background).ok()?.to_rgba8();
+        if background_image.dimensions() != foreground_image.dimensions() {
+            background_image = image::imageops::resize(
+                &background_image,
+                foreground_image.width(),
+                foreground_image.height(),
+                image::imageops::FilterType::Lanczos3,
+            );
+        }
+        background_image
+    } else {
+        let color = parse_android_color(background_color.unwrap_or("#00000000"))?;
+        image::RgbaImage::from_pixel(
+            foreground_image.width(),
+            foreground_image.height(),
+            image::Rgba(color),
+        )
+    };
+
+    image::imageops::overlay(&mut composed, &foreground_image, 0, 0);
+    composed.save(target_icon).ok()?;
+    Some(target_icon.to_path_buf())
+}
+
+fn parse_android_color(value: &str) -> Option<[u8; 4]> {
+    let hex = value.strip_prefix('#')?;
+    let parse = |range: std::ops::Range<usize>| u8::from_str_radix(&hex[range], 16).ok();
+    match hex.len() {
+        6 => Some([parse(0..2)?, parse(2..4)?, parse(4..6)?, 0xff]),
+        8 => Some([parse(2..4)?, parse(4..6)?, parse(6..8)?, parse(0..2)?]),
+        _ => None,
+    }
+}
+
+fn cache_adaptive_icon_from_apk(
+    aapt_path: &str,
+    apk_path: &Path,
+    package_dir: &Path,
+    icon_path: &str,
+    force_unique: bool,
+) -> Option<PathBuf> {
+    let target_icon = package_dir.join(apk_icon_cache_file_name("png", force_unique));
+    if target_icon.exists() {
+        return Some(target_icon);
+    }
+
+    let xmltree_output = hidden_command(aapt_path)
+        .arg("dump")
+        .arg("xmltree")
+        .arg(apk_path)
+        .arg(icon_path)
+        .output()
+        .ok()?;
+    if !xmltree_output.status.success() {
+        return None;
+    }
+    let xmltree = String::from_utf8_lossy(&xmltree_output.stdout);
+    let refs = parse_adaptive_icon_drawable_refs(&xmltree)?;
+    let foreground_id = refs.foreground?;
+
+    let aapt2_path = aapt2_path_from_aapt(aapt_path);
+    let aapt2_path_text = aapt2_path.to_string_lossy();
+    let resources_output = hidden_command(&aapt2_path_text)
+        .arg("dump")
+        .arg("resources")
+        .arg(apk_path)
+        .output()
+        .ok()?;
+    if !resources_output.status.success() {
+        return None;
+    }
+    let resources = String::from_utf8_lossy(&resources_output.stdout);
+
+    let foreground_layer =
+        resolve_adaptive_icon_layer(aapt_path, apk_path, &resources, &foreground_id, 0)?;
+    let AdaptiveIconLayer::File(foreground_file) = foreground_layer else {
+        return None;
+    };
+    let foreground_path = extract_apk_file(apk_path, package_dir, &foreground_file)?;
+
+    let background_layer = refs
+        .background
+        .as_deref()
+        .and_then(|id| resolve_adaptive_icon_layer(aapt_path, apk_path, &resources, id, 0));
+    let (background_path, background_color) = match background_layer {
+        Some(AdaptiveIconLayer::File(path)) => {
+            (extract_apk_file(apk_path, package_dir, &path), None)
+        }
+        Some(AdaptiveIconLayer::Color(color)) => (None, Some(color)),
+        None => (None, Some("#00000000".to_string())),
+    };
+
+    compose_adaptive_icon_png(
+        background_path.as_deref(),
+        background_color.as_deref(),
+        &foreground_path,
+        &target_icon,
+    )
+}
+
+fn cache_image_icon_from_apk(
+    apk_path: &Path,
+    package_dir: &Path,
+    icon_path: &str,
+    force_unique: bool,
+) -> Option<PathBuf> {
+    if !is_image_resource_path(icon_path) {
+        return None;
+    }
+    let target_icon = package_dir.join(apk_icon_cache_file_name(
+        image_extension(icon_path),
+        force_unique,
+    ));
+    if target_icon.exists() {
+        return Some(target_icon);
+    }
+    let extracted = extract_apk_file(apk_path, package_dir, icon_path)?;
+    fs::rename(&extracted, &target_icon).ok()?;
+    Some(target_icon)
+}
+
 /// Remove legacy per-device-per-package metadata directories created by the
 /// old `package_metadata_dir` which nested under device serial. Now that
 /// metadata is stored flat (under package name only), these directories are
@@ -1385,7 +1841,9 @@ fn sanitize_path_segment(value: &str) -> String {
 fn cleanup_legacy_device_metadata_dirs(cache_dir: &Path, serial: &str, apps: &[AppEntry]) {
     let sanitized_serial = sanitize_path_segment(serial);
     for app in apps {
-        let legacy_dir = cache_dir.join(&sanitized_serial).join(sanitize_path_segment(&app.package_name));
+        let legacy_dir = cache_dir
+            .join(&sanitized_serial)
+            .join(sanitize_path_segment(&app.package_name));
         if legacy_dir.exists() {
             let _ = fs::remove_dir_all(&legacy_dir);
         }
@@ -1408,6 +1866,7 @@ fn cache_package_apk_metadata(
     serial: &str,
     package_name: &str,
     package_dir: &Path,
+    force_unique_icon: bool,
 ) -> Option<OnlineAppMetadata> {
     fs::create_dir_all(package_dir).ok()?;
 
@@ -1482,47 +1941,60 @@ fn cache_package_apk_metadata(
             })
         });
 
-    // 4. Extract icon from APK using aapt dump badging icon path
-    let icon_path_in_apk = badging_text
-        .lines()
-        .find_map(|line| {
+    // 4. Extract icon from APK using aapt dump badging icon path.
+    //    Adaptive icons put an .xml on the "application:" line and PNGs on
+    //    "application-icon-<density>:" lines. Prefer the highest-density PNG,
+    //    then non-XML from application:, then fall back to any icon path.
+    let icon_path_in_apk: Option<String> = {
+        let mut icon_candidates: Vec<(u32, String)> = Vec::new();
+        for line in badging_text.lines() {
             let trimmed = line.trim();
-            if !trimmed.starts_with("application:") && !trimmed.starts_with("application-icon-") {
-                return None;
+            let (density, path): (u32, Option<&str>) =
+                if let Some(rest) = trimmed.strip_prefix("application-icon-") {
+                    // application-icon-160:'res/mimap-mdpi-v4/ic_launcher.png'
+                    let (density_str, path_part) = rest.split_once(':')?;
+                    let density = density_str.parse::<u32>().ok().unwrap_or(0);
+                    let path = path_part.trim_matches('\'');
+                    (density, Some(path))
+                } else if trimmed.starts_with("application:") {
+                    // application: label='App' icon='res/mimap-xxxhdpi/ic_launcher.png'
+                    let path = trimmed
+                        .split_whitespace()
+                        .find_map(|part| part.strip_prefix("icon='")?.strip_suffix('\''));
+                    (0, path)
+                } else {
+                    continue;
+                };
+            if let Some(path) = path {
+                icon_candidates.push((density, path.to_string()));
             }
-            for part in trimmed.split_whitespace() {
-                if let Some(value) = part.strip_prefix("icon='") {
-                    return value.strip_suffix('\'').map(|s| s.to_string());
-                }
-            }
+        }
+        if icon_candidates.is_empty() {
             None
-        });
+        } else {
+            // Prefer highest density, and prefer PNG over XML at the same density
+            icon_candidates.sort_by(|a, b| {
+                let a_is_xml = a.1.ends_with(".xml");
+                let b_is_xml = b.1.ends_with(".xml");
+                b.0.cmp(&a.0).then_with(|| a_is_xml.cmp(&b_is_xml))
+            });
+            Some(icon_candidates[0].1.clone())
+        }
+    };
 
     let icon_cache_path = icon_path_in_apk.and_then(|icon_path| {
-        // Try to extract with tar.exe on Windows
-        let icon_ext = if icon_path.ends_with(".png") { "png" }
-            else if icon_path.ends_with(".webp") { "webp" }
-            else if icon_path.ends_with(".jpg") || icon_path.ends_with(".jpeg") { "jpg" }
-            else { "png" };
-        let target_icon = package_dir.join(format!("online-icon-apk.{}", icon_ext));
-        if target_icon.exists() {
-            return Some(target_icon.to_string_lossy().to_string());
-        }
-        // Use tar.exe to extract the icon from the APK (APK is a ZIP archive)
-        let tar_status = hidden_command("tar.exe")
-            .args(["-xf", &apk_path.to_string_lossy(), "-C"])
-            .arg(&package_dir)
-            .arg(&icon_path.trim_start_matches('/'))
-            .output()
-            .ok()?;
-        if tar_status.status.success() {
-            let extracted = package_dir.join(icon_path.trim_start_matches('/'));
-            if extracted.exists() {
-                let _ = fs::rename(&extracted, &target_icon);
-                return Some(target_icon.to_string_lossy().to_string());
-            }
-        }
-        None
+        let cached_icon = if icon_path.to_ascii_lowercase().ends_with(".xml") {
+            cache_adaptive_icon_from_apk(
+                aapt_path,
+                &apk_path,
+                package_dir,
+                &icon_path,
+                force_unique_icon,
+            )
+        } else {
+            cache_image_icon_from_apk(&apk_path, package_dir, &icon_path, force_unique_icon)
+        }?;
+        Some(cached_icon.to_string_lossy().to_string())
     });
 
     let metadata = OnlineAppMetadata {
