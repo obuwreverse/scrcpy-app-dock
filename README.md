@@ -6,7 +6,8 @@ Scrcpy App Dock is a Windows desktop tool for launching apps from real Android d
 
 - Detect adb and scrcpy.
 - List connected Android devices.
-- Scan launchable apps per device.
+- Automatically scan launchable apps per device.
+- Use Android SDK `aapt` to cache app names and icons when available.
 - Launch selected apps with scrcpy. New scans use the device `wm size` / `wm density` as the default virtual-display size, and open a scaled desktop window.
 - Track and close scrcpy processes started by this app.
 - Support multiple devices at the same time.
@@ -25,6 +26,12 @@ Default adb path:
 
 ```text
 D:\tool\scrcpy-win64-v4.0\adb.exe
+```
+
+Default aapt path:
+
+```text
+C:\Users\obuw\AppData\Local\Android\Sdk\build-tools\35.0.0\aapt.exe
 ```
 
 Use the settings panel after first launch if your runtime paths differ.

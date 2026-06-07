@@ -34,6 +34,8 @@ impl Default for AppConfig {
 pub struct RuntimeConfig {
     pub adb_path: String,
     pub scrcpy_path: String,
+    #[serde(default = "default_aapt_path")]
+    pub aapt_path: String,
 }
 
 impl Default for RuntimeConfig {
@@ -41,8 +43,24 @@ impl Default for RuntimeConfig {
         Self {
             adb_path: r"D:\tool\scrcpy-win64-v4.0\adb.exe".to_string(),
             scrcpy_path: r"D:\tool\scrcpy-win64-v4.0\scrcpy.exe".to_string(),
+            aapt_path: default_aapt_path(),
         }
     }
+}
+
+fn default_aapt_path() -> String {
+    std::env::var("LOCALAPPDATA")
+        .map(|local| {
+            PathBuf::from(local)
+                .join("Android")
+                .join("Sdk")
+                .join("build-tools")
+                .join("35.0.0")
+                .join("aapt.exe")
+                .to_string_lossy()
+                .to_string()
+        })
+        .unwrap_or_else(|_| "aapt.exe".to_string())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -50,6 +68,8 @@ impl Default for RuntimeConfig {
 pub struct DeviceConfig {
     pub display_name: String,
     pub apps: BTreeMap<String, CachedAppConfig>,
+    #[serde(default)]
+    pub app_order: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

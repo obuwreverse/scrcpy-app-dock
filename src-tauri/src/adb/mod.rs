@@ -1,5 +1,7 @@
 use crate::error::{AppError, AppResult};
 use crate::models::{AppEntry, DeviceDisplay, DeviceInfo, DeviceState, LaunchProfile};
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub struct AdbAdapter {
@@ -11,6 +13,12 @@ pub struct AdbNotification {
     pub device_serial: String,
     pub app_label: Option<String>,
     pub body: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApkBadging {
+    pub label: Option<String>,
+    pub icon_path: Option<String>,
 }
 
 impl AdbAdapter {
@@ -183,6 +191,50 @@ impl AdbAdapter {
         ))
     }
 
+    pub fn enrich_apps_with_apk_metadata(
+        &self,
+        serial: &str,
+        apps: &mut [AppEntry],
+        aapt_path: &str,
+        cache_dir: &Path,
+    ) {
+        if aapt_path.trim().is_empty() || !Path::new(aapt_path).exists() {
+            return;
+        }
+
+        let mut metadata_by_package = std::collections::BTreeMap::new();
+        for package_name in apps.iter().map(|app| app.package_name.clone()) {
+            if metadata_by_package.contains_key(&package_name) {
+                continue;
+            }
+
+            let metadata = self
+                .cached_package_apk(serial, &package_name, cache_dir)
+                .and_then(|apk_path| {
+                    dump_badging(aapt_path, &apk_path).map(|badging| (apk_path, badging))
+                });
+            metadata_by_package.insert(package_name, metadata);
+        }
+
+        for app in apps {
+            let Some(Some((apk_path, badging))) = metadata_by_package.get(&app.package_name) else {
+                continue;
+            };
+
+            if let Some(label) = &badging.label {
+                app.label = label.clone();
+            }
+
+            if let Some(icon_path) = &badging.icon_path {
+                if let Some(icon_cache_path) =
+                    extract_apk_icon(apk_path, icon_path, serial, &app.package_name, cache_dir)
+                {
+                    app.icon_cache_path = Some(icon_cache_path.to_string_lossy().to_string());
+                }
+            }
+        }
+    }
+
     fn read_prop(&self, serial: &str, prop: &str) -> Option<String> {
         let output = self
             .command()
@@ -219,6 +271,48 @@ impl AdbAdapter {
             .and_then(|output| parse_wm_density(&String::from_utf8_lossy(&output.stdout)));
 
         Some(DeviceDisplay { width, height, dpi })
+    }
+
+    fn cached_package_apk(
+        &self,
+        serial: &str,
+        package_name: &str,
+        cache_dir: &Path,
+    ) -> Option<PathBuf> {
+        let package_dir = cache_dir
+            .join(sanitize_path_segment(serial))
+            .join(sanitize_path_segment(package_name));
+        let apk_path = package_dir.join("base.apk");
+        if apk_path.exists() {
+            return Some(apk_path);
+        }
+
+        fs::create_dir_all(&package_dir).ok()?;
+        let remote_path = self.package_base_apk_path(serial, package_name)?;
+        let local_path = apk_path.to_string_lossy().to_string();
+        let output = self
+            .command()
+            .args(["-s", serial, "pull", &remote_path, &local_path])
+            .output()
+            .ok()?;
+
+        output.status.success().then_some(apk_path)
+    }
+
+    fn package_base_apk_path(&self, serial: &str, package_name: &str) -> Option<String> {
+        let output = self
+            .command()
+            .args(["-s", serial, "shell", "pm", "path", package_name])
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("package:").map(str::to_string))
+            .filter(|path| path.ends_with(".apk"))
     }
 
     fn command(&self) -> Command {
@@ -501,6 +595,110 @@ pub fn launch_profile_from_display(display: DeviceDisplay) -> LaunchProfile {
     profile
 }
 
+pub fn parse_aapt_badging(output: &str) -> ApkBadging {
+    ApkBadging {
+        label: parse_aapt_label(output),
+        icon_path: parse_aapt_icon(output),
+    }
+}
+
+fn parse_aapt_label(output: &str) -> Option<String> {
+    output
+        .lines()
+        .find_map(|line| {
+            (line.starts_with("application-label-zh")
+                || line.starts_with("application-label-cn"))
+            .then(|| extract_single_quoted_value(line))
+            .flatten()
+        })
+        .or_else(|| {
+            output
+                .lines()
+                .find(|line| line.starts_with("application-label:"))
+                .and_then(extract_single_quoted_value)
+        })
+}
+
+fn parse_aapt_icon(output: &str) -> Option<String> {
+    output
+        .lines()
+        .rev()
+        .find(|line| line.starts_with("application-icon-"))
+        .and_then(extract_single_quoted_value)
+        .or_else(|| {
+            output
+                .lines()
+                .find(|line| line.starts_with("application:"))
+                .and_then(extract_icon_value)
+        })
+}
+
+fn extract_single_quoted_value(line: &str) -> Option<String> {
+    let start = line.find('\'')? + 1;
+    let end = line[start..].find('\'')? + start;
+    let value = line[start..end].trim();
+    (!value.is_empty()).then_some(value.to_string())
+}
+
+fn extract_icon_value(line: &str) -> Option<String> {
+    let marker = " icon='";
+    let start = line.find(marker)? + marker.len();
+    let end = line[start..].find('\'')? + start;
+    Some(line[start..end].to_string())
+}
+
+fn dump_badging(aapt_path: &str, apk_path: &Path) -> Option<ApkBadging> {
+    let apk = apk_path.to_string_lossy().to_string();
+    let output = hidden_command(aapt_path)
+        .args(["dump", "badging", &apk])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+
+    Some(parse_aapt_badging(&String::from_utf8_lossy(&output.stdout)))
+}
+
+fn extract_apk_icon(
+    apk_path: &Path,
+    icon_path: &str,
+    serial: &str,
+    package_name: &str,
+    cache_dir: &Path,
+) -> Option<PathBuf> {
+    let extension = Path::new(icon_path)
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("png");
+    let icon_cache_path = cache_dir
+        .join(sanitize_path_segment(serial))
+        .join(sanitize_path_segment(package_name))
+        .join(format!("icon.{extension}"));
+
+    let apk = apk_path.to_string_lossy().to_string();
+    let output = hidden_command("tar.exe")
+        .args(["-xf", &apk, icon_path, "-O"])
+        .output()
+        .ok()?;
+    if !output.status.success() || output.stdout.is_empty() {
+        return None;
+    }
+
+    fs::write(&icon_cache_path, output.stdout).ok()?;
+    Some(icon_cache_path)
+}
+
+fn sanitize_path_segment(value: &str) -> String {
+    value
+        .chars()
+        .map(|ch| match ch {
+            '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            _ => ch,
+        })
+        .collect()
+}
+
 fn push_notification(
     device_serial: &str,
     notifications: &mut Vec<AdbNotification>,
@@ -542,12 +740,20 @@ fn extract_notification_pkg(line: &str) -> Option<String> {
 }
 
 fn clean_notification_value(value: &str) -> Option<String> {
-    let cleaned = value
+    let mut cleaned = value
         .trim()
         .trim_matches('"')
         .trim_matches('\'')
         .trim()
         .to_string();
+
+    for wrapper in ["SpannableString", "String"] {
+        let prefix = format!("{wrapper} (");
+        if cleaned.starts_with(&prefix) && cleaned.ends_with(')') {
+            cleaned = cleaned[prefix.len()..cleaned.len() - 1].trim().to_string();
+            break;
+        }
+    }
 
     if cleaned.is_empty()
         || cleaned.eq_ignore_ascii_case("null")

@@ -97,6 +97,7 @@ export type CachedAppConfig = {
 export type DeviceConfig = {
   displayName: string;
   apps: Record<string, CachedAppConfig>;
+  appOrder: string[];
 };
 
 export type LayoutItemConfig = {
@@ -125,6 +126,7 @@ export type AppConfig = {
   runtime: {
     adbPath: string;
     scrcpyPath: string;
+    aaptPath: string;
   };
   defaultDeviceSerial?: string | null;
   devices: Record<string, DeviceConfig>;

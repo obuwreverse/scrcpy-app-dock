@@ -91,6 +91,12 @@ pub fn scan_apps(device_serial: String, state: State<'_, AppState>) -> AppResult
     let config = state.config.lock().clone();
     let adb = AdbAdapter::new(config.runtime.adb_path);
     let mut apps = adb.scan_apps(&device_serial)?;
+    adb.enrich_apps_with_apk_metadata(
+        &device_serial,
+        &mut apps,
+        &config.runtime.aapt_path,
+        &state.project_dir.join("app-metadata"),
+    );
 
     let favorites = config
         .favorites
@@ -106,9 +112,10 @@ pub fn scan_apps(device_serial: String, state: State<'_, AppState>) -> AppResult
     for app in &mut apps {
         let cache_key = format!("{}/{}", app.package_name, app.activity_name);
         if let Some(cached) = cached_apps.get(&cache_key) {
-            app.label = cached.label.clone();
             app.alias = cached.alias.clone();
-            app.icon_cache_path = cached.icon_cache_path.clone();
+            if app.icon_cache_path.is_none() {
+                app.icon_cache_path = cached.icon_cache_path.clone();
+            }
         }
         app.favorite = favorites.contains(
             &crate::config::FavoriteAppKey {
@@ -128,6 +135,7 @@ pub fn scan_apps(device_serial: String, state: State<'_, AppState>) -> AppResult
             .or_insert_with(|| DeviceConfig {
                 display_name: device_serial.clone(),
                 apps: Default::default(),
+                app_order: Default::default(),
             });
 
         for app in &apps {

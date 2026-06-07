@@ -195,6 +195,23 @@ fn parses_device_display_metrics() {
 }
 
 #[test]
+fn parses_aapt_badging_label_and_icon() {
+    let output = "\
+package: name='com.example' versionCode='1'\n\
+application-label:'Example'\n\
+application-label-zh-CN:'示例应用'\n\
+application-icon-480:'res/mipmap-xxhdpi/icon.png'\n";
+
+    let badging = crate::adb::parse_aapt_badging(output);
+
+    assert_eq!(badging.label.as_deref(), Some("示例应用"));
+    assert_eq!(
+        badging.icon_path.as_deref(),
+        Some("res/mipmap-xxhdpi/icon.png")
+    );
+}
+
+#[test]
 fn builds_launch_profile_from_real_device_display() {
     let profile = crate::adb::launch_profile_from_display(DeviceDisplay {
         width: 1368,
