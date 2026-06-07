@@ -776,28 +776,46 @@ export default function App() {
       return displayName(a).localeCompare(displayName(b), "zh-CN");
     });
   }, [activeApps, activeDevice, config]);
+  const favoriteApps = sortedApps.filter((app) => app.favorite);
+  const regularApps = sortedApps.filter((app) => !app.favorite);
 
   const runningByDevice = groupByDevice(running);
   const connectedCount = devices.filter((device) => device.state === "connected").length;
+  const visibleAppCount = sortedApps.length;
+  const activeAppCount = activeApps.length;
+  const syncStatusText = scanning
+    ? "正在同步 App"
+    : enrichState
+      ? `获取图标 ${enrichState.done}/${enrichState.total}`
+      : `${activeAppCount} 个 App`;
 
   return (
     <main className="app-shell">
       <header className="dashboard-header">
-        <button className="device-card" onClick={() => activeDevice && setActiveDeviceSerial(activeDevice.serial)}>
-          <span className="phone-visual" aria-hidden="true">
-            <span />
-          </span>
-          <span className="device-card-copy">
-            <strong>{activeDevice?.displayName ?? "未连接设备"}</strong>
-            <span>
-              {deviceStatusText(activeDevice)}
-              {scanning ? " · 正在同步 App" : ""}{enrichState ? ` · 同步中 (${enrichState.done}/${enrichState.total})` : ""}
+        <div className="device-card">
+          <button
+            className="device-card-main"
+            onClick={() => activeDevice && setActiveDeviceSerial(activeDevice.serial)}
+          >
+            <span className="phone-visual" aria-hidden="true">
+              <span />
             </span>
-          </span>
-          <span className="device-chevron" aria-hidden="true">›</span>
-        </button>
+            <span className="device-card-copy">
+              <strong>{activeDevice?.displayName ?? "未连接设备"}</strong>
+              <span>{deviceStatusText(activeDevice)}</span>
+            </span>
+            <span className="device-chevron" aria-hidden="true">›</span>
+          </button>
+          <div className="status-chips" aria-label="设备概览">
+            <span>{connectedCount} 台在线</span>
+            <span>{syncStatusText}</span>
+          </div>
+        </div>
 
         <div className="dashboard-actions">
+          <button className="ghost-action" onClick={() => void handleRefresh(true)} disabled={busy || scanning}>
+            同步 App
+          </button>
           <button className="icon-text-button" onClick={() => setSettingsOpen(true)}>
             <span aria-hidden="true">⚙</span>
             设置
@@ -825,6 +843,16 @@ export default function App() {
       <section className="workspace-grid">
         <section className="launcher-pane">
           <div className="launcher-toolbar">
+            <div className="launcher-heading">
+              <div>
+                <h1>手机 App</h1>
+                <p>启动、排序和管理真实手机里的应用</p>
+              </div>
+              <div className="launcher-metrics">
+                <span>{visibleAppCount} 个可见</span>
+                <span>{running.length} 个运行</span>
+              </div>
+            </div>
             <label className="search-box">
               <span aria-hidden="true">⌕</span>
               <input
@@ -835,25 +863,44 @@ export default function App() {
             </label>
           </div>
 
-          <div className="app-grid">
-            {sortedApps.map((app) => (
-              <article
-                key={favoriteKey(app)}
-                className={app.favorite ? "app-tile favorite" : "app-tile"}
-                draggable
-                onDragStart={() => setDraggingKey(appConfigKey(app))}
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={() => void dropOnApp(app)}
-                onDragEnd={() => setDraggingKey(null)}
-                onContextMenu={(event) => handleAppContextMenu(event, app)}
-              >
-                {app.favorite && <span className="favorite-badge" aria-label="已收藏">★</span>}
-                <button className="app-launch" onClick={() => activeDevice && launch(activeDevice, app)}>
-                  <AppIcon app={app} />
-                  <span>{displayName(app)}</span>
-                </button>
-              </article>
-            ))}
+          <div className="app-sections">
+            {favoriteApps.length > 0 && (
+              <section className="app-group">
+                <h2><span aria-hidden="true">★</span>收藏</h2>
+                <div className="app-grid">
+                  {favoriteApps.map((app) => (
+                    <AppTile
+                      key={favoriteKey(app)}
+                      app={app}
+                      activeDevice={activeDevice}
+                      launch={launch}
+                      setDraggingKey={setDraggingKey}
+                      dropOnApp={dropOnApp}
+                      handleAppContextMenu={handleAppContextMenu}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {regularApps.length > 0 && (
+              <section className="app-group">
+                <h2>全部应用</h2>
+                <div className="app-grid">
+                  {regularApps.map((app) => (
+                    <AppTile
+                      key={favoriteKey(app)}
+                      app={app}
+                      activeDevice={activeDevice}
+                      launch={launch}
+                      setDraggingKey={setDraggingKey}
+                      dropOnApp={dropOnApp}
+                      handleAppContextMenu={handleAppContextMenu}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
             {!scanning && sortedApps.length === 0 && (
               <div className="empty-state">没有找到可启动的 App</div>
             )}
@@ -865,7 +912,7 @@ export default function App() {
         <aside className="side-stack">
           <section className="panel-section">
             <div className="panel-title">
-              <h2>运行中 <span>{running.length}</span></h2>
+              <h2>运行中窗口 <span>{running.length}</span></h2>
               <button onClick={closeEverything} disabled={running.length === 0}>全部关闭</button>
             </div>
             <div className="running-list">
@@ -899,7 +946,7 @@ export default function App() {
 
           <section className="panel-section">
             <div className="panel-title">
-              <h2>短信</h2>
+              <h2>短信 / 通知</h2>
               <button onClick={clearSmsInbox} disabled={smsMessages.length === 0}>清空</button>
             </div>
             <label className="toggle-row">
@@ -927,7 +974,7 @@ export default function App() {
           <section className="panel-section">
             <div className="panel-title">
               <h2>布局</h2>
-              <button className="primary-action compact" onClick={saveCurrentLayout} disabled={running.length === 0}>保存布局</button>
+              <button className="primary-action compact" onClick={saveCurrentLayout} disabled={running.length === 0}>保存当前布局</button>
             </div>
             <input
               value={layoutName}
@@ -955,36 +1002,70 @@ export default function App() {
           onClick={(event) => event.stopPropagation()}
         >
           <button onClick={() => void toggleFavorite(appContextMenu.app)}>
+            <span aria-hidden="true">☆</span>
             {appContextMenu.app.favorite ? "取消收藏" : "收藏"}
           </button>
           <button onClick={() => void editAlias(appContextMenu.app)}>改名</button>
-          <button onClick={() => void refreshOneApp(appContextMenu.app, "store")}>由应用商店刷新</button>
-          <button onClick={() => void refreshOneApp(appContextMenu.app, "apk")}>由 APK 刷新</button>
-          <button onClick={() => { setAppContextMenu(null); showToast(appContextMenu.app.packageName); }}>查看包名</button>
+          <button onClick={() => void refreshOneApp(appContextMenu.app, "store")}>
+            <span aria-hidden="true">⇧</span>
+            由应用商店刷新
+          </button>
+          <button onClick={() => void refreshOneApp(appContextMenu.app, "apk")}>
+            <span aria-hidden="true">⇪</span>
+            由 APK 刷新
+          </button>
+          <button onClick={() => { setAppContextMenu(null); showToast(appContextMenu.app.packageName); }}>
+            <span aria-hidden="true">⌘</span>
+            查看包名
+          </button>
         </div>
       )}
 
       {settingsOpen && (
         <div className="settings-overlay">
           <section className="settings-panel">
-            <div className="panel-title">
+            <aside className="settings-nav" aria-label="设置分类">
               <h2>设置</h2>
-              <button onClick={() => setSettingsOpen(false)}>关闭</button>
-            </div>
-            <div className="settings-content">
-              <label>
-                <span>ADB 路径</span>
-                <input value={adbPath} onChange={(event) => setAdbPath(event.target.value)} />
-              </label>
-              <label>
-                <span>scrcpy 路径</span>
-                <input value={scrcpyPath} onChange={(event) => setScrcpyPath(event.target.value)} />
-              </label>
-              <label>
-                <span>aapt 路径</span>
-                <input value={aaptPath} onChange={(event) => setAaptPath(event.target.value)} />
-              </label>
-              <div className="settings-grid">
+              <button className="active" type="button"><span aria-hidden="true">⚙</span>常规</button>
+              <button type="button"><span aria-hidden="true">▣</span>窗口</button>
+              <button type="button"><span aria-hidden="true">⌨</span>输入控制</button>
+              <button type="button"><span aria-hidden="true">⌘</span>快捷键</button>
+              <button type="button"><span aria-hidden="true">ⓘ</span>关于</button>
+            </aside>
+            <div className="settings-main">
+              <div className="settings-topbar">
+                <h2>常规</h2>
+                <button className="close-button" onClick={() => setSettingsOpen(false)}>×</button>
+              </div>
+              <div className="settings-content">
+                <label>
+                  <span>ADB 路径</span>
+                  <div className="input-with-action">
+                    <input value={adbPath} onChange={(event) => setAdbPath(event.target.value)} />
+                    <button className="small-action" type="button">
+                      浏览
+                    </button>
+                  </div>
+                </label>
+                <label>
+                  <span>scrcpy 路径</span>
+                  <div className="input-with-action">
+                    <input value={scrcpyPath} onChange={(event) => setScrcpyPath(event.target.value)} />
+                    <button className="small-action" type="button">
+                      浏览
+                    </button>
+                  </div>
+                </label>
+                <label>
+                  <span>aapt 路径</span>
+                  <div className="input-with-action">
+                    <input value={aaptPath} onChange={(event) => setAaptPath(event.target.value)} />
+                    <button className="small-action" type="button">
+                      浏览
+                    </button>
+                  </div>
+                </label>
+                <div className="settings-grid">
                 <label>
                   <span>窗口宽度</span>
                   <input
@@ -1063,17 +1144,20 @@ export default function App() {
                   }
                 />
               </label>
+              <div className="runtime-status">
+                <span>ADB {runtime?.adb.available ? "正常" : "不可用"}</span>
+                <span>scrcpy {runtime?.scrcpy.available ? "正常" : "不可用"}</span>
+                <span>aapt {aaptPath.trim() ? "已配置" : "未配置"}</span>
+              </div>
             </div>
-            <button className="primary-action" onClick={saveRuntimeConfig} disabled={busy || !config}>
-              保存设置
-            </button>
-            <button className="icon-text-button" onClick={() => void handleRefresh(true)} disabled={busy || scanning} style={{ marginTop: 0 }}>
-              <span aria-hidden="true">↻</span>
-              强制刷新 App
-            </button>
-            <div className="runtime-status">
-              <span>ADB {runtime?.adb.available ? "正常" : "不可用"}</span>
-              <span>scrcpy {runtime?.scrcpy.available ? "正常" : "不可用"}</span>
+              <div className="settings-actions-row">
+                <button className="ghost-action" onClick={() => void handleRefresh(true)} disabled={busy || scanning}>
+                  强制刷新 App
+                </button>
+                <button className="primary-action" onClick={saveRuntimeConfig} disabled={busy || !config}>
+                  保存设置
+                </button>
+              </div>
             </div>
           </section>
         </div>
@@ -1082,10 +1166,62 @@ export default function App() {
   );
 }
 
+function AppTile({
+  app,
+  activeDevice,
+  launch,
+  setDraggingKey,
+  dropOnApp,
+  handleAppContextMenu,
+}: {
+  app: AppEntry;
+  activeDevice: DeviceInfo | undefined;
+  launch: (device: DeviceInfo, app: AppEntry) => Promise<void>;
+  setDraggingKey: (key: string | null) => void;
+  dropOnApp: (app: AppEntry) => Promise<void>;
+  handleAppContextMenu: (event: MouseEvent, app: AppEntry) => void;
+}) {
+  return (
+    <article
+      className={app.favorite ? "app-tile favorite" : "app-tile"}
+      draggable
+      onDragStart={() => setDraggingKey(appConfigKey(app))}
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={() => void dropOnApp(app)}
+      onDragEnd={() => setDraggingKey(null)}
+      onContextMenu={(event) => handleAppContextMenu(event, app)}
+    >
+      {app.favorite && <span className="favorite-badge" aria-label="已收藏">★</span>}
+      <button className="app-launch" onClick={() => activeDevice && launch(activeDevice, app)}>
+        <AppIcon app={app} />
+        <span className="app-label">{displayName(app)}</span>
+      </button>
+    </article>
+  );
+}
+
 function AppIcon({ app }: { app: AppEntry }) {
   if (app.iconCachePath) {
-    return <img className="app-icon-image" src={convertFileSrc(app.iconCachePath)} alt="" />;
+    return (
+      <span className="app-icon-wrap" aria-hidden="true">
+        <span className="app-icon">
+          <img src={convertFileSrc(app.iconCachePath)} alt="" />
+        </span>
+      </span>
+    );
   }
 
-  return <span className="app-icon-fallback">{displayName(app).slice(0, 1).toUpperCase()}</span>;
+  return (
+    <span className="app-icon-wrap" aria-hidden="true">
+      <span className="app-icon app-icon-fallback">{fallbackIconLetter(app)}</span>
+    </span>
+  );
+}
+
+function fallbackIconLetter(app: AppEntry) {
+  const name = displayName(app).trim();
+  if (name && !name.startsWith("com.")) return name.slice(0, 1).toUpperCase();
+  const parts = app.packageName.split(".").filter(Boolean);
+  const lastPart = parts.length > 0 ? parts[parts.length - 1] : "";
+  return (lastPart.slice(0, 1) || name.slice(0, 1) || "?").toUpperCase();
 }
