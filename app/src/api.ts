@@ -30,6 +30,10 @@ export function scanApps(deviceSerial: string) {
   return invoke<AppEntry[]>("scan_apps", { deviceSerial });
 }
 
+export function refreshAppMetadata(deviceSerial: string, app: AppEntry) {
+  return invoke<AppEntry>("refresh_app_metadata", { deviceSerial, app });
+}
+
 export function launchApp(request: LaunchRequest, deviceDisplayName: string) {
   return invoke<RunningWindow>("launch_app", { request, deviceDisplayName });
 }

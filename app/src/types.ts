@@ -56,6 +56,7 @@ export type AppEntry = {
   favorite: boolean;
   iconCachePath?: string | null;
   launchDefaults: LaunchProfile;
+  lastLaunchProfile?: LaunchProfile | null;
 };
 
 export type LaunchRequest = {
@@ -92,6 +93,7 @@ export type CachedAppConfig = {
   activityName: string;
   favorite: boolean;
   iconCachePath?: string | null;
+  lastLaunchProfile?: LaunchProfile | null;
 };
 
 export type DeviceConfig = {

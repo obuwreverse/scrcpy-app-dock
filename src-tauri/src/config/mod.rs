@@ -1,3 +1,4 @@
+use crate::adb::canonical_adb_device_identity;
 use crate::error::AppResult;
 use crate::models::LaunchProfile;
 use serde::{Deserialize, Serialize};
@@ -34,7 +35,6 @@ impl Default for AppConfig {
 pub struct RuntimeConfig {
     pub adb_path: String,
     pub scrcpy_path: String,
-    #[serde(default = "default_aapt_path")]
     pub aapt_path: String,
 }
 
@@ -43,24 +43,9 @@ impl Default for RuntimeConfig {
         Self {
             adb_path: r"D:\tool\scrcpy-win64-v4.0\adb.exe".to_string(),
             scrcpy_path: r"D:\tool\scrcpy-win64-v4.0\scrcpy.exe".to_string(),
-            aapt_path: default_aapt_path(),
+            aapt_path: r"C:\Users\obuw\AppData\Local\Android\Sdk\build-tools\35.0.0\aapt.exe".to_string(),
         }
     }
-}
-
-fn default_aapt_path() -> String {
-    std::env::var("LOCALAPPDATA")
-        .map(|local| {
-            PathBuf::from(local)
-                .join("Android")
-                .join("Sdk")
-                .join("build-tools")
-                .join("35.0.0")
-                .join("aapt.exe")
-                .to_string_lossy()
-                .to_string()
-        })
-        .unwrap_or_else(|_| "aapt.exe".to_string())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -81,6 +66,8 @@ pub struct CachedAppConfig {
     pub activity_name: String,
     pub favorite: bool,
     pub icon_cache_path: Option<String>,
+    #[serde(default)]
+    pub last_launch_profile: Option<LaunchProfile>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -135,7 +122,31 @@ impl ConfigStore {
         }
 
         let data = fs::read_to_string(&self.path)?;
-        Ok(serde_json::from_str(&data)?)
+        let mut config: AppConfig = serde_json::from_str(&data)?;
+
+        // Migrate: merge device entries whose serials belong to the same
+        // physical device (USB vs wireless ADB).
+        let serials: Vec<String> = config.devices.keys().cloned().collect();
+        for serial in &serials {
+            let canonical = canonical_adb_device_identity(serial);
+            if canonical == *serial {
+                continue;
+            }
+            // Move apps from the non-canonical key into the canonical one
+            if let Some(legacy) = config.devices.remove(serial) {
+                let target = config.devices.entry(canonical).or_insert_with(|| {
+                    let mut d = DeviceConfig::default();
+                    d.display_name = legacy.display_name.clone();
+                    d
+                });
+                // Merge apps: prefer existing entries (keep last_launch_profile)
+                for (key, app) in legacy.apps {
+                    target.apps.entry(key).or_insert(app);
+                }
+            }
+        }
+
+        Ok(config)
     }
 
     pub fn save(&self, config: &AppConfig) -> AppResult<()> {

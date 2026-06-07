@@ -1,5 +1,6 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { currentMonitor } from "@tauri-apps/api/window";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
   clearSmsMessages,
   closeAllWindows,
@@ -12,6 +13,7 @@ import {
   listSmsMessages,
   launchApp,
   readDeviceNotifications,
+  refreshAppMetadata,
   restoreLayout,
   saveLayout,
   scanApps,
@@ -23,6 +25,7 @@ import type {
   CachedAppConfig,
   DeviceInfo,
   FavoriteAppKey,
+  LaunchProfile,
   LayoutConfig,
   RunningWindow,
   RuntimeStatus,
@@ -36,6 +39,19 @@ const fallbackProfile = {
   audio: { enabled: true },
   showSystemDecorations: true,
   extraScrcpyArgs: [],
+};
+
+type WorkArea = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+type AppContextMenu = {
+  app: AppEntry;
+  x: number;
+  y: number;
 };
 
 function appConfigKey(app: Pick<AppEntry, "packageName" | "activityName">) {
@@ -58,41 +74,61 @@ function groupByDevice<T extends { deviceSerial: string }>(items: T[]) {
   }, {});
 }
 
+function cachedAppsFromConfig(config: AppConfig): AppEntry[] {
+  const appsByDeviceAndPackage = new Map<string, AppEntry>();
+
+  for (const [deviceSerial, deviceConfig] of Object.entries(config.devices)) {
+    for (const cached of Object.values(deviceConfig.apps)) {
+      const app: AppEntry = {
+        deviceSerial,
+        label: decodeHtmlEntities(cached.label),
+        alias: cached.alias,
+        packageName: cached.packageName,
+        activityName: cached.activityName,
+        favorite: cached.favorite,
+        iconCachePath: cached.iconCachePath ?? null,
+        launchDefaults: cached.lastLaunchProfile ?? config.defaults,
+        lastLaunchProfile: cached.lastLaunchProfile ?? null,
+      };
+      const key = `${deviceSerial}|${cached.packageName}`;
+      const existing = appsByDeviceAndPackage.get(key);
+      if (!existing || cachedAppScore(app) > cachedAppScore(existing)) {
+        appsByDeviceAndPackage.set(key, app);
+      }
+    }
+  }
+
+  return [...appsByDeviceAndPackage.values()];
+}
+
+function cachedAppScore(app: AppEntry) {
+  let score = 0;
+  if (app.iconCachePath) score += 100;
+  if (app.label && app.label !== app.packageName) score += 20;
+  if (!app.activityName.startsWith(".")) score += 10;
+  return score;
+}
+
 function displayName(app: AppEntry) {
-  return app.alias || app.label || prettifyPackageName(app.packageName);
+  return decodeHtmlEntities(app.alias || app.label || app.packageName);
 }
 
-function prettifyPackageName(packageName: string) {
-  const known: Record<string, string> = {
-    "com.android.alarmclock": "时钟",
-    "com.android.browser": "浏览器",
-    "com.android.calendar": "日历",
-    "com.android.camera": "相机",
-    "com.android.contacts": "联系人",
-    "com.android.dialer": "电话",
-    "com.android.mms": "短信",
-    "com.android.settings": "设置",
-    "com.android.soundrecorder": "录音机",
-    "com.android.vending": "应用商店",
-    "com.meizu.media.camera": "相机",
-    "com.meizu.media.gallery": "图库",
-    "com.tencent.mm": "微信",
-    "com.tencent.mobileqq": "QQ",
-  };
-  if (known[packageName]) return known[packageName];
-
-  const last = packageName.split(".").filter(Boolean).pop() ?? packageName;
-  return last
-    .replace(/[-_]+/g, " ")
-    .replace(/\b\w/g, (char) => char.toUpperCase());
+function decodeHtmlEntities(value: string) {
+  return value.replace(/&#(x?[0-9a-fA-F]+);/g, (_, entity: string) => {
+    const codePoint = entity.toLowerCase().startsWith("x")
+      ? Number.parseInt(entity.slice(1), 16)
+      : Number.parseInt(entity, 10);
+    return Number.isFinite(codePoint) ? String.fromCodePoint(codePoint) : _;
+  });
 }
+
 
 function sourceName(message: SmsMessage) {
   const label = message.appLabel ?? "";
   if (label.includes("mms") || label.includes("sms")) return "短信";
   if (label.includes("qq")) return "QQ";
   if (label.includes("mm")) return "微信";
-  return label ? prettifyPackageName(label) : "通知";
+  return label ? label : "通知";
 }
 
 function messagePreview(body: string) {
@@ -111,6 +147,119 @@ function relativeTime(value: string) {
   return new Date(value).toLocaleString();
 }
 
+function deviceStatusText(device: DeviceInfo | undefined) {
+  if (!device) return "等待连接";
+  const status = device.state === "connected" ? "已连接" : device.state;
+  const display = device.display ? ` · ${device.display.width}x${device.display.height}` : "";
+  return `${status}${display}`;
+}
+
+type DeviceDisplay = NonNullable<DeviceInfo["display"]>;
+const LAUNCH_WINDOW_TOP_RESERVE = 40;
+
+async function desktopWorkArea(): Promise<WorkArea> {
+  const monitor = await currentMonitor();
+  if (monitor?.workArea) {
+    return {
+      x: monitor.workArea.position.x,
+      y: monitor.workArea.position.y,
+      width: monitor.workArea.size.width,
+      height: monitor.workArea.size.height,
+    };
+  }
+
+  return {
+    x: 0,
+    y: 0,
+    width: Math.max(1, window.screen.availWidth || window.innerWidth || 1),
+    height: Math.max(1, window.screen.availHeight || window.innerHeight || 1),
+  };
+}
+
+function fitWindowToWorkArea(
+  display: DeviceDisplay,
+  workArea: WorkArea,
+): Required<Pick<LaunchProfile["window"], "x" | "y" | "width" | "height">> {
+  const displayWidth = Math.max(1, display.width);
+  const displayHeight = Math.max(1, display.height);
+  const workAreaWidth = Math.max(1, workArea.width);
+  const workAreaHeight = Math.max(1, workArea.height);
+  const topReserve = Math.min(LAUNCH_WINDOW_TOP_RESERVE, workAreaHeight - 1);
+  const availableContentHeight = Math.max(1, workAreaHeight - topReserve);
+  let scale = availableContentHeight / displayHeight;
+  let width = Math.round(displayWidth * scale);
+  let height = availableContentHeight;
+
+  if (width > workAreaWidth) {
+    scale = workAreaWidth / displayWidth;
+    width = workAreaWidth;
+    height = Math.round(displayHeight * scale);
+  }
+
+  return {
+    x: workArea.x + Math.max(0, Math.round((workAreaWidth - width) / 2)),
+    y: workArea.y + topReserve,
+    width,
+    height,
+  };
+}
+
+function hasCompleteWindow(profile: LaunchProfile | null | undefined): profile is LaunchProfile {
+  return (
+    profile?.window.x != null &&
+    profile.window.y != null &&
+    profile.window.width != null &&
+    profile.window.height != null
+  );
+}
+
+async function profileForDevice(app: AppEntry, device: DeviceInfo, fallback: AppConfig["defaults"]) {
+  const savedProfile = app.lastLaunchProfile;
+  const base = savedProfile ?? app.launchDefaults ?? fallback;
+  if (!device.display) return base;
+  const fittedWindow = hasCompleteWindow(savedProfile)
+    ? savedProfile.window
+    : fitWindowToWorkArea(device.display, await desktopWorkArea());
+
+  return {
+    ...base,
+    virtualDisplay: {
+      width: device.display.width,
+      height: device.display.height,
+      dpi: device.display.dpi ?? base.virtualDisplay.dpi,
+    },
+    window: {
+      ...base.window,
+      ...fittedWindow,
+    },
+  };
+}
+
+function hydrateAppFromConfig(app: AppEntry, config: AppConfig | null): AppEntry {
+  const cached = config?.devices[app.deviceSerial]?.apps[appConfigKey(app)];
+  if (!cached?.lastLaunchProfile) return app;
+  return {
+    ...app,
+    launchDefaults: cached.lastLaunchProfile,
+    lastLaunchProfile: cached.lastLaunchProfile,
+  };
+}
+
+function applyRunningProfiles(apps: AppEntry[], windows: RunningWindow[]) {
+  const profiles = new Map<string, LaunchProfile>();
+  for (const window of windows) {
+    profiles.set(
+      `${window.deviceSerial}|${window.packageName}|${window.activityName}`,
+      window.profile,
+    );
+  }
+
+  return apps.map((app) => {
+    const profile = profiles.get(favoriteKey(app));
+    return profile ? { ...app, launchDefaults: profile, lastLaunchProfile: profile } : app;
+  });
+}
+
 export default function App() {
   const [runtime, setRuntime] = useState<RuntimeStatus | null>(null);
   const [config, setConfig] = useState<AppConfig | null>(null);
@@ -126,23 +275,24 @@ export default function App() {
   const [layoutName, setLayoutName] = useState("常用布局");
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [enrichState, setEnrichState] = useState<{ done: number; total: number } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [autoReadNotifications, setAutoReadNotifications] = useState(true);
-  const [message, setMessage] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function showToast(text: string) {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast(text);
+    toastTimer.current = setTimeout(() => { setToast(null); toastTimer.current = null; }, 3000);
+  }
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
+  const [appContextMenu, setAppContextMenu] = useState<AppContextMenu | null>(null);
   const notificationPollInFlight = useRef(false);
 
-  async function loadConfig() {
-    const nextConfig = await getConfig();
-    setConfig(nextConfig);
-    setAdbPath(nextConfig.runtime.adbPath);
-    setScrcpyPath(nextConfig.runtime.scrcpyPath);
-    setAaptPath(nextConfig.runtime.aaptPath);
-  }
-
-  async function refreshAll() {
+  async function handleRefresh(scanAppsNow = true) {
     setBusy(true);
-    setMessage(null);
+    setToast(null);
     try {
       const [runtimeStatus, deviceList, windows, messages] = await Promise.all([
         getRuntimeStatus(),
@@ -153,16 +303,33 @@ export default function App() {
       setRuntime(runtimeStatus);
       setDevices(deviceList);
       setRunning(windows);
+      setApps((current) => applyRunningProfiles(current, windows));
       setSmsMessages(messages);
       const firstConnected = deviceList.find((device) => device.state === "connected");
       if (!activeDeviceSerial && firstConnected) {
         setActiveDeviceSerial(firstConnected.serial);
       }
-      void scanConnectedDevices(deviceList);
+      if (scanAppsNow) {
+        await scanConnectedDevices(deviceList);
+      }
     } catch (error) {
-      setMessage(String(error));
+      showToast(String(error));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function loadInitialData() {
+    try {
+      const nextConfig = await getConfig();
+      setConfig(nextConfig);
+      setAdbPath(nextConfig.runtime.adbPath);
+      setScrcpyPath(nextConfig.runtime.scrcpyPath);
+      setAaptPath(nextConfig.runtime.aaptPath);
+      setApps(cachedAppsFromConfig(nextConfig));
+      await handleRefresh(true);
+    } catch (error) {
+      showToast(String(error));
     }
   }
 
@@ -174,24 +341,55 @@ export default function App() {
       const results = await Promise.allSettled(
         connected.map((device) => scanApps(device.serial)),
       );
-      const nextApps = results.flatMap((result) =>
-        result.status === "fulfilled" ? result.value : [],
-      );
+      const nextApps = results
+        .flatMap((result) => (result.status === "fulfilled" ? result.value : []))
+        .map((app) => hydrateAppFromConfig(app, config));
       setApps((current) => [
         ...current.filter(
           (app) => !connected.some((device) => device.serial === app.deviceSerial),
         ),
         ...nextApps,
       ]);
+      showToast(`已同步 ${nextApps.length} 个 App`);
+
+      // Enrich apps that are still missing icons
+      const toEnrich = nextApps.filter((app) => !app.iconCachePath);
+      if (toEnrich.length > 0) {
+        setEnrichState({ done: 0, total: toEnrich.length });
+        for (let i = 0; i < toEnrich.length; i++) {
+          const app = toEnrich[i];
+          try {
+            const refreshed = await refreshAppMetadata(app.deviceSerial, app);
+            setApps((current) =>
+              current.map((item) =>
+                favoriteKey(item) === favoriteKey(app)
+                  ? {
+                      ...item,
+                      ...refreshed,
+                      favorite: item.favorite,
+                      alias: item.alias,
+                      launchDefaults: item.launchDefaults,
+                      lastLaunchProfile: item.lastLaunchProfile,
+                    }
+                  : item,
+              ),
+            );
+          } catch {
+            // Best-effort per-app; one failure shouldn't stop the rest
+          }
+          setEnrichState({ done: i + 1, total: toEnrich.length });
+        }
+      }
     } finally {
       setScanning(false);
+      setEnrichState(null);
     }
   }
 
   async function saveRuntimeConfig() {
     if (!config) return;
     setBusy(true);
-    setMessage(null);
+    setToast(null);
     try {
       const nextConfig = await updateConfig({
         ...config,
@@ -203,11 +401,11 @@ export default function App() {
       });
       setConfig(nextConfig);
       setRuntime(await getRuntimeStatus());
-      setMessage("设置已保存");
+      showToast("设置已保存");
       setSettingsOpen(false);
-      await refreshAll();
+      await handleRefresh(false);
     } catch (error) {
-      setMessage(String(error));
+      showToast(String(error));
     } finally {
       setBusy(false);
     }
@@ -245,7 +443,8 @@ export default function App() {
       packageName: app.packageName,
       activityName: app.activityName,
       favorite: nextFavorite,
-      iconCachePath: currentApp?.iconCachePath ?? app.iconCachePath ?? null,
+      iconCachePath: app.iconCachePath ?? currentApp?.iconCachePath ?? null,
+      lastLaunchProfile: currentApp?.lastLaunchProfile ?? app.lastLaunchProfile ?? null,
     };
 
     const targetFavoriteKey = favoriteKey(app);
@@ -293,18 +492,78 @@ export default function App() {
   }
 
   async function editAlias(app: AppEntry) {
+    setAppContextMenu(null);
     const nextAlias = window.prompt("给这个 App 起个名字", app.alias ?? app.label);
     if (nextAlias === null) return;
     await updateAppConfig(app, { alias: nextAlias.trim() || null });
   }
 
   async function toggleFavorite(app: AppEntry) {
+    setAppContextMenu(null);
     await updateAppConfig(app, { favorite: !app.favorite }, !app.favorite);
+  }
+
+  async function refreshOneApp(app: AppEntry) {
+    setAppContextMenu(null);
+    setToast(null);
+    try {
+      const refreshed = await refreshAppMetadata(app.deviceSerial, app);
+      setApps((current) =>
+        current.map((item) =>
+          favoriteKey(item) === favoriteKey(app)
+            ? {
+                ...item,
+                ...refreshed,
+                favorite: item.favorite,
+                alias: item.alias,
+                launchDefaults: item.launchDefaults,
+                lastLaunchProfile: item.lastLaunchProfile,
+              }
+            : item,
+        ),
+      );
+      setConfig((current) => {
+        if (!current) return current;
+        const deviceConfig = current.devices[app.deviceSerial];
+        const key = appConfigKey(app);
+        const cached = deviceConfig?.apps[key];
+        if (!deviceConfig || !cached) return current;
+        return {
+          ...current,
+          devices: {
+            ...current.devices,
+            [app.deviceSerial]: {
+              ...deviceConfig,
+              apps: {
+                ...deviceConfig.apps,
+                [key]: {
+                  ...cached,
+                  label: refreshed.label,
+                  iconCachePath: refreshed.iconCachePath ?? null,
+                },
+              },
+            },
+          },
+        };
+      });
+      showToast(`${displayName(refreshed)} 已刷新`);
+    } catch (error) {
+      showToast(String(error));
+    }
+  }
+
+  function handleAppContextMenu(event: MouseEvent, app: AppEntry) {
+    event.preventDefault();
+    setAppContextMenu({
+      app,
+      x: Math.min(event.clientX, window.innerWidth - 170),
+      y: Math.min(event.clientY, window.innerHeight - 132),
+    });
   }
 
   async function launch(device: DeviceInfo, app: AppEntry) {
     setBusy(true);
-    setMessage(null);
+    setToast(null);
     try {
       const window = await launchApp(
         {
@@ -312,7 +571,7 @@ export default function App() {
           packageName: app.packageName,
           activityName: app.activityName,
           title: displayName(app),
-          profile: app.launchDefaults ?? config?.defaults ?? fallbackProfile,
+          profile: await profileForDevice(app, device, config?.defaults ?? fallbackProfile),
         },
         device.displayName,
       );
@@ -321,7 +580,7 @@ export default function App() {
         return [...rest, window];
       });
     } catch (error) {
-      setMessage(String(error));
+      showToast(String(error));
     } finally {
       setBusy(false);
     }
@@ -376,7 +635,9 @@ export default function App() {
 
   async function closeOne(id: string) {
     await closeWindow(id);
-    setRunning(await listRunningWindows());
+    const windows = await listRunningWindows();
+    setRunning(windows);
+    setApps((current) => applyRunningProfiles(current, windows));
   }
 
   async function closeEverything() {
@@ -391,7 +652,7 @@ export default function App() {
       ...config,
       layouts: [...config.layouts, layout],
     });
-    setMessage(`已保存布局：${layout.name}`);
+    showToast(`已保存布局：${layout.name}`);
   }
 
   async function restoreSavedLayout(layout: LayoutConfig) {
@@ -417,14 +678,32 @@ export default function App() {
     setSmsMessages([]);
   }
 
-  async function copySms(body: string) {
-    await navigator.clipboard.writeText(messagePreview(body));
-    setMessage("已复制");
-  }
+  useEffect(() => {
+    loadInitialData().catch((error) => showToast(String(error)));
+  }, []);
 
   useEffect(() => {
-    loadConfig().catch((error) => setMessage(String(error)));
-    refreshAll();
+    if (!appContextMenu) return;
+    const closeMenu = () => setAppContextMenu(null);
+    window.addEventListener("click", closeMenu);
+    window.addEventListener("blur", closeMenu);
+    return () => {
+      window.removeEventListener("click", closeMenu);
+      window.removeEventListener("blur", closeMenu);
+    };
+  }, [appContextMenu]);
+
+  useEffect(() => {
+    const timer = window.setInterval(async () => {
+      try {
+        const windows = await listRunningWindows();
+        setRunning(windows);
+        setApps((current) => applyRunningProfiles(current, windows));
+      } catch {
+        // Polling is best-effort; explicit refresh still reports errors.
+      }
+    }, 1500);
+    return () => window.clearInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -497,47 +776,57 @@ export default function App() {
 
   return (
     <main className="app-shell">
-      <header className="topbar">
-        <div>
-          <h1>手机 App</h1>
-          <p>
-            {connectedCount > 0
-              ? `${connectedCount} 台设备已连接${scanning ? " · 正在整理 App" : ""}`
-              : "等待手机连接"}
-          </p>
-        </div>
-        <div className="topbar-actions">
-          <button onClick={refreshAll} disabled={busy || scanning}>刷新</button>
-          <button onClick={() => setSettingsOpen(true)}>设置</button>
+      <header className="dashboard-header">
+        <button className="device-card" onClick={() => activeDevice && setActiveDeviceSerial(activeDevice.serial)}>
+          <span className="phone-visual" aria-hidden="true">
+            <span />
+          </span>
+          <span className="device-card-copy">
+            <strong>{activeDevice?.displayName ?? "未连接设备"}</strong>
+            <span>
+              {deviceStatusText(activeDevice)}
+              {scanning ? " · 正在同步 App" : ""}{enrichState ? ` · 同步中 (${enrichState.done}/${enrichState.total})` : ""}
+            </span>
+          </span>
+          <span className="device-chevron" aria-hidden="true">›</span>
+        </button>
+
+        <div className="dashboard-actions">
+          <button className="icon-text-button" onClick={() => setSettingsOpen(true)}>
+            <span aria-hidden="true">⚙</span>
+            设置
+          </button>
         </div>
       </header>
 
-      {message && <div className="toast">{message}</div>}
+      {toast && <div className="toast">{toast}</div>}
 
-      <section className="device-tabs">
-        {devices.map((device) => (
-          <button
-            key={device.serial}
-            className={device.serial === activeDevice?.serial ? "device-tab active" : "device-tab"}
-            onClick={() => setActiveDeviceSerial(device.serial)}
-          >
-            <strong>{device.displayName}</strong>
-            <span>
-              {device.state === "connected" ? "已连接" : device.state}
-              {device.display ? ` · ${device.display.width}x${device.display.height}` : ""}
-            </span>
-          </button>
-        ))}
-      </section>
+      {devices.length > 1 && (
+        <section className="device-strip">
+          {devices.map((device) => (
+            <button
+              key={device.serial}
+              className={device.serial === activeDevice?.serial ? "device-pill active" : "device-pill"}
+              onClick={() => setActiveDeviceSerial(device.serial)}
+            >
+              <strong>{device.displayName}</strong>
+              <span>{deviceStatusText(device)}</span>
+            </button>
+          ))}
+        </section>
+      )}
 
-      <section className="main-grid">
+      <section className="workspace-grid">
         <section className="launcher-pane">
           <div className="launcher-toolbar">
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="搜索手机 App"
-            />
+            <label className="search-box">
+              <span aria-hidden="true">⌕</span>
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="搜索手机 App"
+              />
+            </label>
           </div>
 
           <div className="app-grid">
@@ -550,38 +839,50 @@ export default function App() {
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={() => void dropOnApp(app)}
                 onDragEnd={() => setDraggingKey(null)}
+                onContextMenu={(event) => handleAppContextMenu(event, app)}
               >
-                <button className="star-button" onClick={() => void toggleFavorite(app)}>
-                  {app.favorite ? "★" : "☆"}
-                </button>
+                {app.favorite && <span className="favorite-badge" aria-label="已收藏">★</span>}
                 <button className="app-launch" onClick={() => activeDevice && launch(activeDevice, app)}>
                   <AppIcon app={app} />
                   <span>{displayName(app)}</span>
                 </button>
-                <button className="tile-menu" onClick={() => void editAlias(app)}>改名</button>
               </article>
             ))}
             {!scanning && sortedApps.length === 0 && (
               <div className="empty-state">没有找到可启动的 App</div>
             )}
-            {scanning && <div className="empty-state">正在读取 App 名称和图标...</div>}
+            {scanning && !enrichState && <div className="empty-state">正在同步手机 App...</div>}
+            {enrichState && <div className="empty-state">正在获取图标 (同步中 {enrichState.done}/{enrichState.total})</div>}
           </div>
         </section>
 
-        <aside className="side-panel">
+        <aside className="side-stack">
           <section className="panel-section">
             <div className="panel-title">
-              <h2>运行中</h2>
+              <h2>运行中 <span>{running.length}</span></h2>
               <button onClick={closeEverything} disabled={running.length === 0}>全部关闭</button>
             </div>
             <div className="running-list">
               {Object.entries(runningByDevice).flatMap(([serial, windows]) =>
                 windows.map((window) => (
                   <article key={window.id} className="running-card">
+                    <AppIcon
+                      app={{
+                        deviceSerial: window.deviceSerial,
+                        label: window.title,
+                        alias: null,
+                        packageName: window.packageName,
+                        activityName: window.activityName,
+                        favorite: false,
+                        iconCachePath: apps.find((app) => app.packageName === window.packageName)?.iconCachePath ?? null,
+                        launchDefaults: window.profile,
+                      }}
+                    />
                     <div>
                       <strong>{window.title}</strong>
-                      <span>{deviceMap[serial]?.displayName ?? "手机窗口"}</span>
+                      <span>{deviceMap[serial]?.displayName ?? "手机窗口"} · USB</span>
                     </div>
+                    <span className="running-dot" aria-hidden="true" />
                     <button onClick={() => void closeOne(window.id)}>关闭</button>
                   </article>
                 )),
@@ -592,7 +893,7 @@ export default function App() {
 
           <section className="panel-section">
             <div className="panel-title">
-              <h2>短信/通知</h2>
+              <h2>短信</h2>
               <button onClick={clearSmsInbox} disabled={smsMessages.length === 0}>清空</button>
             </div>
             <label className="toggle-row">
@@ -611,7 +912,6 @@ export default function App() {
                     <span>{relativeTime(item.receivedAt)}</span>
                   </div>
                   <p>{messagePreview(item.body)}</p>
-                  <button onClick={() => void copySms(item.body)}>复制</button>
                 </article>
               ))}
               {smsMessages.length === 0 && <p className="muted">收到短信后会显示在这里</p>}
@@ -621,7 +921,7 @@ export default function App() {
           <section className="panel-section">
             <div className="panel-title">
               <h2>布局</h2>
-              <button onClick={saveCurrentLayout} disabled={running.length === 0}>保存</button>
+              <button className="primary-action compact" onClick={saveCurrentLayout} disabled={running.length === 0}>保存布局</button>
             </div>
             <input
               value={layoutName}
@@ -641,6 +941,21 @@ export default function App() {
           </section>
         </aside>
       </section>
+
+      {appContextMenu && (
+        <div
+          className="context-menu"
+          style={{ left: appContextMenu.x, top: appContextMenu.y }}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <button onClick={() => void toggleFavorite(appContextMenu.app)}>
+            {appContextMenu.app.favorite ? "取消收藏" : "收藏"}
+          </button>
+          <button onClick={() => void editAlias(appContextMenu.app)}>改名</button>
+          <button onClick={() => void refreshOneApp(appContextMenu.app)}>刷新</button>
+          <button onClick={() => { setAppContextMenu(null); showToast(appContextMenu.app.packageName); }}>查看包名</button>
+        </div>
+      )}
 
       {settingsOpen && (
         <div className="settings-overlay">
@@ -744,6 +1059,10 @@ export default function App() {
             </div>
             <button className="primary-action" onClick={saveRuntimeConfig} disabled={busy || !config}>
               保存设置
+            </button>
+            <button className="icon-text-button" onClick={() => void handleRefresh(true)} disabled={busy || scanning} style={{ marginTop: 0 }}>
+              <span aria-hidden="true">↻</span>
+              强制刷新 App
             </button>
             <div className="runtime-status">
               <span>ADB {runtime?.adb.available ? "正常" : "不可用"}</span>

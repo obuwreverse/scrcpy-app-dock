@@ -39,6 +39,7 @@ pub struct ProcessManager {
 
 impl ProcessManager {
     pub fn list(&mut self) -> Vec<RunningWindow> {
+        self.refresh_window_geometry();
         self.refresh_exited();
         self.children
             .values()
@@ -82,7 +83,7 @@ impl ProcessManager {
             None => Stdio::null(),
         };
 
-        let child = Command::new(adapter.path())
+        let child = hidden_command(adapter.path())
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -113,7 +114,8 @@ impl ProcessManager {
         Ok(window)
     }
 
-    pub fn close(&mut self, id: &str) -> AppResult<()> {
+    pub fn close(&mut self, id: &str) -> AppResult<Option<RunningWindow>> {
+        self.refresh_window_geometry();
         let key = self
             .children
             .iter()
@@ -121,28 +123,47 @@ impl ProcessManager {
             .ok_or_else(|| AppError::Message(format!("running window not found: {id}")))?;
 
         if let Some(mut entry) = self.children.remove(&key) {
+            let closed = entry.window.clone();
             let Some(mut child) = entry.child.take() else {
-                return Ok(());
+                return Ok(Some(closed));
             };
             let _ = child.kill();
             let _ = child.wait();
+            return Ok(Some(closed));
         }
 
-        Ok(())
+        Ok(None)
     }
 
-    pub fn close_all(&mut self) {
+    pub fn close_all(&mut self) -> Vec<RunningWindow> {
+        self.refresh_window_geometry();
+        let mut closed = Vec::new();
         for (_, mut entry) in std::mem::take(&mut self.children) {
+            closed.push(entry.window.clone());
             if let Some(mut child) = entry.child.take() {
                 let _ = child.kill();
                 let _ = child.wait();
             }
         }
+        closed
+    }
+
+    fn refresh_window_geometry(&mut self) {
+        for entry in self.children.values_mut() {
+            if entry.child.is_none() {
+                continue;
+            }
+            if let Some(window) = crate::window_geometry::launch_window_for_pid(entry.window.pid) {
+                entry.window.profile.window = window;
+            }
+        }
     }
 
     fn refresh_exited(&mut self) {
-        for entry in self.children.values_mut() {
+        let mut finished = Vec::new();
+        for (key, entry) in self.children.iter_mut() {
             let Some(child) = entry.child.as_mut() else {
+                finished.push(key.clone());
                 continue;
             };
 
@@ -154,13 +175,29 @@ impl ProcessManager {
                         RunningWindowState::Failed
                     };
                     entry.child = None;
+                    finished.push(key.clone());
                 }
                 Ok(None) => {}
                 Err(_) => {
                     entry.window.state = RunningWindowState::Failed;
                     entry.child = None;
+                    finished.push(key.clone());
                 }
             }
         }
+        for key in finished {
+            self.children.remove(&key);
+        }
     }
+}
+
+fn hidden_command(program: &str) -> Command {
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
 }

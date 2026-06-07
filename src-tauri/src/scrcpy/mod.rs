@@ -16,7 +16,9 @@ impl ScrcpyAdapter {
     }
 
     pub fn check_version(&self) -> AppResult<String> {
-        let output = hidden_command(&self.scrcpy_path).arg("--version").output()?;
+        let output = hidden_command(&self.scrcpy_path)
+            .arg("--version")
+            .output()?;
         if !output.status.success() {
             return Err(AppError::Message(
                 String::from_utf8_lossy(&output.stderr).to_string(),

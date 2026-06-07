@@ -10,6 +10,7 @@ pub mod notification;
 pub mod process;
 pub mod scrcpy;
 pub mod state;
+pub mod window_geometry;
 
 #[cfg(test)]
 mod tests;
@@ -32,6 +33,7 @@ pub fn run() {
             commands::get_runtime_status,
             commands::list_devices,
             commands::scan_apps,
+            commands::refresh_app_metadata,
             commands::launch_app,
             commands::list_running_windows,
             commands::close_window,

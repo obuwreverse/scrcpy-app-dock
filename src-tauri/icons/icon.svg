@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+    <linearGradient id="screenGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded square base -->
+  <rect x="32" y="32" width="448" height="448" rx="96" fill="url(#bg)"/>
+  <!-- Phone outline -->
+  <rect x="156" y="72" width="200" height="368" rx="32" fill="#1E293B" stroke="#E2E8F0" stroke-width="4"/>
+  <!-- Screen -->
+  <rect x="172" y="92" width="168" height="328" rx="20" fill="url(#screenGrad)"/>
+
+  <!-- Status bar dots -->
+  <circle cx="188" cy="112" r="3" fill="#64748B"/>
+  <rect x="300" y="109" width="24" height="6" rx="3" fill="#64748B"/>
+
+  <!-- App grid row 1 -->
+  <g transform="translate(0, 0)">
+    <rect x="188" y="136" width="44" height="44" rx="12" fill="#6366F1"/>
+    <rect x="246" y="136" width="44" height="44" rx="12" fill="#10B981"/>
+    <rect x="304" y="136" width="20" height="44" rx="10" fill="#334155"/>
+  </g>
+  <!-- App grid row 2 -->
+  <rect x="188" y="192" width="44" height="44" rx="12" fill="#F59E0B"/>
+  <rect x="246" y="192" width="44" height="44" rx="12" fill="#EF4444"/>
+  <rect x="304" y="192" width="20" height="44" rx="10" fill="#334155"/>
+  <!-- App grid row 3 -->
+  <rect x="188" y="248" width="44" height="44" rx="12" fill="#8B5CF6"/>
+  <rect x="246" y="248" width="44" height="44" rx="12" fill="#EC4899"/>
+
+  <!-- Floating window -->
+  <rect x="180" y="308" width="152" height="96" rx="14" fill="#0F172A" stroke="#6366F1" stroke-width="3"/>
+  <!-- Window traffic lights -->
+  <circle cx="202" cy="328" r="4" fill="#EF4444"/>
+  <circle cx="218" cy="328" r="4" fill="#F59E0B"/>
+  <circle cx="234" cy="328" r="4" fill="#10B981"/>
+  <!-- Window divider -->
+  <rect x="180" y="344" width="152" height="1" fill="#334155"/>
+  <!-- Window content bar -->
+  <rect x="196" y="356" width="80" height="6" rx="3" fill="#6366F1"/>
+  <rect x="196" y="370" width="56" height="6" rx="3" fill="#334155"/>
+
+  <!-- Bottom dock bar -->
+  <rect x="172" y="396" width="168" height="3" rx="1.5" fill="#334155"/>
+</svg>

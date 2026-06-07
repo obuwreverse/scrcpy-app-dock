@@ -1,10 +1,10 @@
 use crate::adb::AdbAdapter;
+use crate::adb::canonical_adb_device_identity;
 use crate::config::{CachedAppConfig, DeviceConfig, LayoutConfig, LayoutItemConfig};
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::logging::append_log;
 use crate::models::{
-    AppEntry, DeviceInfo, LaunchRequest, RuntimeCheck, RuntimeStatus, RunningWindow,
-    SmsMessage,
+    AppEntry, DeviceInfo, LaunchRequest, RunningWindow, RuntimeCheck, RuntimeStatus, SmsMessage,
 };
 use crate::scrcpy::ScrcpyAdapter;
 use crate::state::AppState;
@@ -28,8 +28,12 @@ pub fn update_config(
 }
 
 #[tauri::command]
-pub fn get_runtime_status(state: State<'_, AppState>) -> RuntimeStatus {
+pub async fn get_runtime_status(state: State<'_, AppState>) -> AppResult<RuntimeStatus> {
     let config = state.config.lock().clone();
+    run_blocking(move || Ok(build_runtime_status(config))).await
+}
+
+fn build_runtime_status(config: crate::config::AppConfig) -> RuntimeStatus {
     let adb = AdbAdapter::new(config.runtime.adb_path.clone());
     let scrcpy = ScrcpyAdapter::new(config.runtime.scrcpy_path.clone());
 
@@ -80,67 +84,83 @@ pub fn get_runtime_status(state: State<'_, AppState>) -> RuntimeStatus {
 }
 
 #[tauri::command]
-pub fn list_devices(state: State<'_, AppState>) -> AppResult<Vec<DeviceInfo>> {
+pub async fn list_devices(state: State<'_, AppState>) -> AppResult<Vec<DeviceInfo>> {
     let config = state.config.lock().clone();
-    let adb = AdbAdapter::new(config.runtime.adb_path);
-    adb.list_devices(config.default_device_serial.as_deref())
+    run_blocking(move || {
+        let adb = AdbAdapter::new_with_aapt(config.runtime.adb_path, config.runtime.aapt_path);
+        adb.list_devices(config.default_device_serial.as_deref())
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn scan_apps(device_serial: String, state: State<'_, AppState>) -> AppResult<Vec<AppEntry>> {
+pub async fn scan_apps(
+    device_serial: String,
+    state: State<'_, AppState>,
+) -> AppResult<Vec<AppEntry>> {
     let config = state.config.lock().clone();
-    let adb = AdbAdapter::new(config.runtime.adb_path);
-    let mut apps = adb.scan_apps(&device_serial)?;
-    adb.enrich_apps_with_apk_metadata(
-        &device_serial,
-        &mut apps,
-        &config.runtime.aapt_path,
-        &state.project_dir.join("app-metadata"),
-    );
+    let scan_device_serial = device_serial.clone();
+    let canonical_serial = canonical_adb_device_identity(&device_serial);
+    let canonical_for_blocking = canonical_serial.clone();
+    let apps = run_blocking(move || {
+        let adb = AdbAdapter::new(config.runtime.adb_path.clone());
+        let mut apps = adb.scan_apps(&scan_device_serial)?;
+        let favorites = config
+            .favorites
+            .iter()
+            .map(|favorite| favorite.stable_key())
+            .collect::<std::collections::BTreeSet<_>>();
+        let cached_apps = config
+            .devices
+            .get(&canonical_for_blocking)
+            .map(|device| device.apps.clone())
+            .unwrap_or_default();
 
-    let favorites = config
-        .favorites
-        .iter()
-        .map(|favorite| favorite.stable_key())
-        .collect::<std::collections::BTreeSet<_>>();
-    let cached_apps = config
-        .devices
-        .get(&device_serial)
-        .map(|device| device.apps.clone())
-        .unwrap_or_default();
-
-    for app in &mut apps {
-        let cache_key = format!("{}/{}", app.package_name, app.activity_name);
-        if let Some(cached) = cached_apps.get(&cache_key) {
-            app.alias = cached.alias.clone();
-            if app.icon_cache_path.is_none() {
-                app.icon_cache_path = cached.icon_cache_path.clone();
+        for app in &mut apps {
+            let cache_key = format!("{}/{}", app.package_name, app.activity_name);
+            if let Some(cached) = cached_apps.get(&cache_key) {
+                app.label = cached.label.clone();
+                app.alias = cached.alias.clone();
+                if let Some(path) = &cached.icon_cache_path {
+                    app.icon_cache_path = Some(path.clone());
+                }
+                if let Some(profile) = &cached.last_launch_profile {
+                    app.launch_defaults = profile.clone();
+                }
             }
+            app.favorite = favorites.contains(
+                &crate::config::FavoriteAppKey {
+                    device_serial: app.device_serial.clone(),
+                    package_name: app.package_name.clone(),
+                    activity_name: app.activity_name.clone(),
+                }
+                .stable_key(),
+            );
         }
-        app.favorite = favorites.contains(
-            &crate::config::FavoriteAppKey {
-                device_serial: app.device_serial.clone(),
-                package_name: app.package_name.clone(),
-                activity_name: app.activity_name.clone(),
-            }
-            .stable_key(),
-        );
-    }
+
+        Ok(apps)
+    })
+    .await?;
 
     {
         let mut config = state.config.lock();
         let device_config = config
             .devices
-            .entry(device_serial.clone())
+            .entry(canonical_serial.clone())
             .or_insert_with(|| DeviceConfig {
-                display_name: device_serial.clone(),
+                display_name: canonical_serial.clone(),
                 apps: Default::default(),
                 app_order: Default::default(),
             });
 
         for app in &apps {
+            let key = format!("{}/{}", app.package_name, app.activity_name);
+            let last_launch_profile = device_config
+                .apps
+                .get(&key)
+                .and_then(|cached| cached.last_launch_profile.clone());
             device_config.apps.insert(
-                format!("{}/{}", app.package_name, app.activity_name),
+                key,
                 CachedAppConfig {
                     label: app.label.clone(),
                     alias: app.alias.clone(),
@@ -148,6 +168,7 @@ pub fn scan_apps(device_serial: String, state: State<'_, AppState>) -> AppResult
                     activity_name: app.activity_name.clone(),
                     favorite: app.favorite,
                     icon_cache_path: app.icon_cache_path.clone(),
+                    last_launch_profile,
                 },
             );
         }
@@ -163,6 +184,66 @@ pub fn scan_apps(device_serial: String, state: State<'_, AppState>) -> AppResult
 }
 
 #[tauri::command]
+pub async fn refresh_app_metadata(
+    device_serial: String,
+    app: AppEntry,
+    state: State<'_, AppState>,
+) -> AppResult<AppEntry> {
+    let config = state.config.lock().clone();
+    let project_dir = state.project_dir.clone();
+    let refresh_device_serial = device_serial.clone();
+    let aapt_path = config.runtime.aapt_path.clone();
+    let refreshed = run_blocking(move || {
+        let adb = AdbAdapter::new_with_aapt(config.runtime.adb_path, config.runtime.aapt_path);
+        Ok(adb.refresh_app_online_metadata(
+            &refresh_device_serial,
+            &app,
+            &project_dir.join("app-metadata"),
+            &aapt_path,
+        ))
+    })
+    .await?;
+
+    {
+        let mut config = state.config.lock();
+        let canonical_serial = canonical_adb_device_identity(&device_serial);
+        let device_config =
+            config
+                .devices
+                .entry(canonical_serial)
+                .or_insert_with(|| DeviceConfig {
+                    display_name: device_serial.clone(),
+                    apps: Default::default(),
+                    app_order: Default::default(),
+                });
+        let key = format!("{}/{}", refreshed.package_name, refreshed.activity_name);
+        let current = device_config.apps.get(&key);
+        device_config.apps.insert(
+            key,
+            CachedAppConfig {
+                label: refreshed.label.clone(),
+                alias: current.and_then(|cached| cached.alias.clone()).or(refreshed.alias.clone()),
+                package_name: refreshed.package_name.clone(),
+                activity_name: refreshed.activity_name.clone(),
+                favorite: refreshed.favorite,
+                icon_cache_path: refreshed.icon_cache_path.clone(),
+                last_launch_profile: current.and_then(|cached| cached.last_launch_profile.clone()),
+            },
+        );
+        state.config_store.save(&config)?;
+    }
+
+    append_log(
+        &state.project_dir,
+        &format!(
+            "refreshed metadata device={} package={}",
+            device_serial, refreshed.package_name
+        ),
+    );
+    Ok(refreshed)
+}
+
+#[tauri::command]
 pub fn launch_app(
     request: LaunchRequest,
     device_display_name: String,
@@ -170,14 +251,16 @@ pub fn launch_app(
 ) -> AppResult<RunningWindow> {
     let config = state.config.lock().clone();
     let adapter = ScrcpyAdapter::new(config.runtime.scrcpy_path);
-    let stderr_log_path = state
-        .project_dir
-        .join("logs")
-        .join(format!("scrcpy-{}.log", request.device_serial.replace(['\\', '/', ':'], "_")));
-    let window = state
-        .process_manager
-        .lock()
-        .launch(&adapter, request, device_display_name, Some(stderr_log_path))?;
+    let stderr_log_path = state.project_dir.join("logs").join(format!(
+        "scrcpy-{}.log",
+        request.device_serial.replace(['\\', '/', ':'], "_")
+    ));
+    let window = state.process_manager.lock().launch(
+        &adapter,
+        request,
+        device_display_name,
+        Some(stderr_log_path),
+    )?;
     append_log(
         &state.project_dir,
         &format!(
@@ -189,21 +272,75 @@ pub fn launch_app(
 }
 
 #[tauri::command]
-pub fn list_running_windows(state: State<'_, AppState>) -> Vec<RunningWindow> {
-    state.process_manager.lock().list()
+pub fn list_running_windows(state: State<'_, AppState>) -> AppResult<Vec<RunningWindow>> {
+    let windows = state.process_manager.lock().list();
+    persist_window_profiles(&state, &windows)?;
+    Ok(windows)
 }
 
 #[tauri::command]
 pub fn close_window(id: String, state: State<'_, AppState>) -> AppResult<()> {
-    state.process_manager.lock().close(&id)?;
+    let closed = state.process_manager.lock().close(&id)?;
+    if let Some(window) = closed {
+        persist_window_profiles(&state, &[window])?;
+    }
     append_log(&state.project_dir, &format!("closed window id={id}"));
     Ok(())
 }
 
 #[tauri::command]
-pub fn close_all_windows(state: State<'_, AppState>) {
-    state.process_manager.lock().close_all();
+pub fn close_all_windows(state: State<'_, AppState>) -> AppResult<()> {
+    let closed = state.process_manager.lock().close_all();
+    persist_window_profiles(&state, &closed)?;
     append_log(&state.project_dir, "closed all windows");
+    Ok(())
+}
+
+fn persist_window_profiles(
+    state: &State<'_, AppState>,
+    windows: &[RunningWindow],
+) -> AppResult<()> {
+    if windows.is_empty() {
+        return Ok(());
+    }
+
+    let mut changed = false;
+    let mut config = state.config.lock();
+    for window in windows {
+        let device_config =
+            config
+                .devices
+                .entry(canonical_adb_device_identity(&window.device_serial))
+                .or_insert_with(|| DeviceConfig {
+                    display_name: window.device_display_name.clone(),
+                    apps: Default::default(),
+                    app_order: Default::default(),
+                });
+        let key = format!("{}/{}", window.package_name, window.activity_name);
+        let app_config = device_config
+            .apps
+            .entry(key)
+            .or_insert_with(|| CachedAppConfig {
+                label: window.title.clone(),
+                alias: None,
+                package_name: window.package_name.clone(),
+                activity_name: window.activity_name.clone(),
+                favorite: false,
+                icon_cache_path: None,
+                last_launch_profile: None,
+            });
+
+        if app_config.last_launch_profile.as_ref() != Some(&window.profile) {
+            app_config.last_launch_profile = Some(window.profile.clone());
+            changed = true;
+        }
+    }
+
+    if changed {
+        state.config_store.save(&config)?;
+    }
+
+    Ok(())
 }
 
 #[tauri::command]
@@ -264,17 +401,17 @@ pub fn restore_layout(
     let mut restored = Vec::new();
 
     for item in &layout.items {
-        let Some(device) = devices
-            .iter()
-            .find(|device| device.serial == item.device_serial && device.state == crate::models::DeviceState::Connected)
-        else {
+        let Some(device) = devices.iter().find(|device| {
+            device.serial == item.device_serial
+                && device.state == crate::models::DeviceState::Connected
+        }) else {
             continue;
         };
 
-        let stderr_log_path = state
-            .project_dir
-            .join("logs")
-            .join(format!("scrcpy-{}.log", item.device_serial.replace(['\\', '/', ':'], "_")));
+        let stderr_log_path = state.project_dir.join("logs").join(format!(
+            "scrcpy-{}.log",
+            item.device_serial.replace(['\\', '/', ':'], "_")
+        ));
         let window = state.process_manager.lock().launch(
             &adapter,
             LaunchRequest {
@@ -299,7 +436,13 @@ pub fn restore_layout(
 
 #[tauri::command]
 pub fn list_sms_messages(state: State<'_, AppState>) -> Vec<SmsMessage> {
-    state.notification_store.lock().list()
+    state
+        .notification_store
+        .lock()
+        .list()
+        .into_iter()
+        .filter(|message| crate::notification::is_probable_sms_source(message.app_label.as_deref()))
+        .collect()
 }
 
 #[tauri::command]
@@ -309,29 +452,47 @@ pub fn clear_sms_messages(state: State<'_, AppState>) {
 }
 
 #[tauri::command]
-pub fn read_device_notifications(
+pub async fn read_device_notifications(
     device_serial: String,
     state: State<'_, AppState>,
 ) -> AppResult<Vec<SmsMessage>> {
     let config = state.config.lock().clone();
-    let adb = AdbAdapter::new(config.runtime.adb_path);
-    let notifications = adb.read_notifications(&device_serial)?;
-    let messages = notifications
-        .into_iter()
-        .filter_map(|notification| {
-            state.notification_store.lock().push_if_new(
-                notification.device_serial,
-                notification.app_label,
-                notification.body,
-            )
-        })
-        .collect::<Vec<_>>();
-    append_log(
-        &state.project_dir,
-        &format!(
-            "read {} adb notifications for device={device_serial}",
-            messages.len()
-        ),
-    );
-    Ok(messages)
+    let notification_store = state.notification_store.clone();
+    let project_dir = state.project_dir.clone();
+    run_blocking(move || {
+        let adb = AdbAdapter::new_with_aapt(config.runtime.adb_path, config.runtime.aapt_path);
+        let notifications = adb.read_notifications(&device_serial)?;
+        let messages = notifications
+            .into_iter()
+            .filter(|notification| {
+                crate::notification::is_probable_sms_source(notification.app_label.as_deref())
+            })
+            .filter_map(|notification| {
+                notification_store.lock().push_if_new(
+                    notification.device_serial,
+                    notification.app_label,
+                    notification.body,
+                )
+            })
+            .collect::<Vec<_>>();
+        append_log(
+            &project_dir,
+            &format!(
+                "read {} adb notifications for device={device_serial}",
+                messages.len()
+            ),
+        );
+        Ok(messages)
+    })
+    .await
+}
+
+async fn run_blocking<T, F>(task: F) -> AppResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> AppResult<T> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|error| AppError::Message(format!("background task failed: {error}")))?
 }

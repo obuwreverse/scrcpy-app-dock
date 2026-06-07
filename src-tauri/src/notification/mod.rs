@@ -2,6 +2,21 @@ use crate::models::SmsMessage;
 use chrono::Utc;
 use uuid::Uuid;
 
+pub fn is_probable_sms_source(app_label: Option<&str>) -> bool {
+    let Some(source) = app_label.map(str::trim).filter(|source| !source.is_empty()) else {
+        return false;
+    };
+    let source = source.to_ascii_lowercase();
+
+    source.contains(".mms")
+        || source.contains(".sms")
+        || source.contains("messaging")
+        || source == "mms"
+        || source == "sms"
+        || source == "短信"
+        || source == "信息"
+}
+
 #[derive(Default)]
 pub struct NotificationStore {
     messages: Vec<SmsMessage>,
