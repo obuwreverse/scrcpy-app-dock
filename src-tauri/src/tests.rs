@@ -30,7 +30,10 @@ fn device_info_keeps_unauthorized_state() {
         is_default: false,
     };
 
-    assert_eq!(serde_json::to_value(device).unwrap()["state"], "unauthorized");
+    assert_eq!(
+        serde_json::to_value(device).unwrap()["state"],
+        "unauthorized"
+    );
 }
 
 #[test]
@@ -114,7 +117,9 @@ fn scrcpy_args_include_device_and_title() {
     };
 
     let args = adapter.build_args(&request);
-    assert!(args.windows(2).any(|pair| pair[0] == "-s" && pair[1] == "SERIAL_A"));
+    assert!(args
+        .windows(2)
+        .any(|pair| pair[0] == "-s" && pair[1] == "SERIAL_A"));
     assert!(args
         .windows(2)
         .any(|pair| pair[0] == "--window-title" && pair[1] == "WeChat"));
@@ -212,6 +217,63 @@ application-icon-480:'res/mipmap-xxhdpi/icon.png'\n";
 }
 
 #[test]
+fn parses_adaptive_icon_resource_ids_from_xmltree() {
+    let output = "\
+N: android=http://schemas.android.com/apk/res/android\n\
+  E: adaptive-icon (line=2)\n\
+    E: background (line=3)\n\
+      A: android:drawable(0x01010199)=@0x7f0804bd\n\
+    E: foreground (line=4)\n\
+      A: android:drawable(0x01010199)=@0x7f0804bf\n";
+
+    let ids = crate::adb::parse_xmltree_resource_ids(output);
+
+    assert_eq!(ids, vec!["0x7f0804bd", "0x7f0804bf"]);
+}
+
+#[test]
+fn parses_aapt2_resource_files_for_obfuscated_launcher_pngs() {
+    let output = "\
+    resource 0x7f0804bd drawable/ic_launcher_background\n\
+      () (file) res/3Nz.xml type=XML\n\
+    resource 0x7f0804be drawable/ic_launcher_component\n\
+      (xxhdpi) (file) res/IkF.png type=PNG\n\
+    resource 0x7f0804bf drawable/ic_launcher_foreground_heybox\n\
+      (anydpi-v24) (file) res/IS0.xml type=XML\n";
+
+    let resources = crate::adb::parse_aapt2_resource_files(output);
+
+    assert_eq!(resources.len(), 3);
+    assert_eq!(resources[1].name, "drawable/ic_launcher_component");
+    assert_eq!(resources[1].path, "res/IkF.png");
+    assert_eq!(resources[1].file_type, "PNG");
+}
+
+#[test]
+fn parses_vector_xmltree_for_svg_icon_cache() {
+    let output = "\
+N: android=http://schemas.android.com/apk/res/android\n\
+  E: vector (line=5)\n\
+    A: android:viewportWidth(0x01010402)=(type 0x4)0x42d80000\n\
+    A: android:viewportHeight(0x01010403)=(type 0x4)0x42d80000\n\
+    E: group (line=7)\n\
+      A: android:translateX(0x0101045a)=(type 0x4)0x41200000\n\
+      A: android:translateY(0x0101045b)=(type 0x4)0x41a00000\n\
+      E: path (line=13)\n\
+        A: android:fillColor(0x01010404)=(type 0x1d)0xff393c3f\n\
+        A: android:pathData(0x01010405)=\"M0,0h10v10h-10z\"\n";
+
+    let vector = crate::adb::parse_vector_xmltree(output).unwrap();
+
+    assert_eq!(vector.viewport_width, 108.0);
+    assert_eq!(vector.viewport_height, 108.0);
+    assert_eq!(vector.paths[0].fill_color, "#393c3f");
+    assert_eq!(vector.paths[0].path_data, "M0,0h10v10h-10z");
+    assert_eq!(vector.paths[0].translate_x, 10.0);
+    assert_eq!(vector.paths[0].translate_y, 20.0);
+}
+
+#[test]
 fn builds_launch_profile_from_real_device_display() {
     let profile = crate::adb::launch_profile_from_display(DeviceDisplay {
         width: 1368,
@@ -305,8 +367,14 @@ fn parses_readable_adb_notification_text() {
 
     assert_eq!(notifications.len(), 1);
     assert_eq!(notifications[0].device_serial, "SERIAL_A");
-    assert_eq!(notifications[0].app_label.as_deref(), Some("com.android.mms"));
-    assert_eq!(notifications[0].body, "10086\n您的验证码是 123456，请勿转发。");
+    assert_eq!(
+        notifications[0].app_label.as_deref(),
+        Some("com.android.mms")
+    );
+    assert_eq!(
+        notifications[0].body,
+        "10086\n您的验证码是 123456，请勿转发。"
+    );
 }
 
 #[test]

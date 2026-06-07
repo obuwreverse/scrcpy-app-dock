@@ -45,10 +45,8 @@ impl AdbAdapter {
             ));
         }
 
-        let mut devices = parse_adb_devices(
-            &String::from_utf8_lossy(&output.stdout),
-            default_serial,
-        );
+        let mut devices =
+            parse_adb_devices(&String::from_utf8_lossy(&output.stdout), default_serial);
 
         for device in devices.iter_mut() {
             if device.state != DeviceState::Connected {
@@ -70,16 +68,16 @@ impl AdbAdapter {
 
     pub fn scan_apps(&self, serial: &str) -> AppResult<Vec<AppEntry>> {
         let detailed_args = [
-                "-s",
-                serial,
-                "shell",
-                "cmd",
-                "package",
-                "query-activities",
-                "-a",
-                "android.intent.action.MAIN",
-                "-c",
-                "android.intent.category.LAUNCHER",
+            "-s",
+            serial,
+            "shell",
+            "cmd",
+            "package",
+            "query-activities",
+            "-a",
+            "android.intent.action.MAIN",
+            "-c",
+            "android.intent.category.LAUNCHER",
         ];
         let primary_args = [
             "-s",
@@ -167,7 +165,14 @@ impl AdbAdapter {
     pub fn read_notifications(&self, serial: &str) -> AppResult<Vec<AdbNotification>> {
         let output = self
             .command()
-            .args(["-s", serial, "shell", "dumpsys", "notification", "--noredact"])
+            .args([
+                "-s",
+                serial,
+                "shell",
+                "dumpsys",
+                "notification",
+                "--noredact",
+            ])
             .output()?;
 
         let output = if output.status.success() {
@@ -226,9 +231,14 @@ impl AdbAdapter {
             }
 
             if let Some(icon_path) = &badging.icon_path {
-                if let Some(icon_cache_path) =
-                    extract_apk_icon(apk_path, icon_path, serial, &app.package_name, cache_dir)
-                {
+                if let Some(icon_cache_path) = extract_apk_icon(
+                    apk_path,
+                    icon_path,
+                    aapt_path,
+                    serial,
+                    &app.package_name,
+                    cache_dir,
+                ) {
                     app.icon_cache_path = Some(icon_cache_path.to_string_lossy().to_string());
                 }
             }
@@ -606,10 +616,9 @@ fn parse_aapt_label(output: &str) -> Option<String> {
     output
         .lines()
         .find_map(|line| {
-            (line.starts_with("application-label-zh")
-                || line.starts_with("application-label-cn"))
-            .then(|| extract_single_quoted_value(line))
-            .flatten()
+            (line.starts_with("application-label-zh") || line.starts_with("application-label-cn"))
+                .then(|| extract_single_quoted_value(line))
+                .flatten()
         })
         .or_else(|| {
             output
@@ -663,11 +672,29 @@ fn dump_badging(aapt_path: &str, apk_path: &Path) -> Option<ApkBadging> {
 fn extract_apk_icon(
     apk_path: &Path,
     icon_path: &str,
+    aapt_path: &str,
     serial: &str,
     package_name: &str,
     cache_dir: &Path,
 ) -> Option<PathBuf> {
-    let extension = Path::new(icon_path)
+    if !is_renderable_image_path(icon_path) {
+        if let Some(svg) = render_xml_icon_as_svg(apk_path, icon_path, aapt_path) {
+            let icon_cache_path = cache_dir
+                .join(sanitize_path_segment(serial))
+                .join(sanitize_path_segment(package_name))
+                .join("icon.svg");
+            fs::write(&icon_cache_path, svg).ok()?;
+            return Some(icon_cache_path);
+        }
+    }
+
+    let renderable_icon_path = if is_renderable_image_path(icon_path) {
+        icon_path.to_string()
+    } else {
+        resolve_renderable_icon_path(apk_path, icon_path, aapt_path)?
+    };
+
+    let extension = Path::new(&renderable_icon_path)
         .extension()
         .and_then(|value| value.to_str())
         .unwrap_or("png");
@@ -678,7 +705,7 @@ fn extract_apk_icon(
 
     let apk = apk_path.to_string_lossy().to_string();
     let output = hidden_command("tar.exe")
-        .args(["-xf", &apk, icon_path, "-O"])
+        .args(["-xOf", &apk, &renderable_icon_path])
         .output()
         .ok()?;
     if !output.status.success() || output.stdout.is_empty() {
@@ -687,6 +714,434 @@ fn extract_apk_icon(
 
     fs::write(&icon_cache_path, output.stdout).ok()?;
     Some(icon_cache_path)
+}
+
+fn render_xml_icon_as_svg(apk_path: &Path, icon_path: &str, aapt_path: &str) -> Option<String> {
+    let icon_xml = dump_xmltree(apk_path, icon_path, aapt_path)?;
+    if icon_xml.contains("E: adaptive-icon") {
+        return render_adaptive_icon_svg(apk_path, &icon_xml, aapt_path);
+    }
+
+    parse_vector_xmltree(&icon_xml).map(|vector| vector.to_svg())
+}
+
+fn render_adaptive_icon_svg(apk_path: &Path, icon_xml: &str, aapt_path: &str) -> Option<String> {
+    let referenced_ids = parse_xmltree_resource_ids(icon_xml);
+    if referenced_ids.is_empty() {
+        return None;
+    }
+
+    let aapt2_path = sibling_aapt2_path(aapt_path)?;
+    let resources = dump_aapt2_resource_files(apk_path, &aapt2_path)?;
+    let mut vectors = Vec::new();
+
+    for id in referenced_ids {
+        let Some(resource) = resources.iter().find(|resource| resource.id == id) else {
+            continue;
+        };
+        if !resource.file_type.eq_ignore_ascii_case("XML") {
+            continue;
+        }
+        let Some(xml) = dump_xmltree(apk_path, &resource.path, aapt_path) else {
+            continue;
+        };
+        if let Some(vector) = parse_vector_xmltree(&xml) {
+            vectors.push(vector);
+        }
+    }
+
+    (!vectors.is_empty()).then(|| compose_adaptive_svg(&vectors))
+}
+
+fn dump_xmltree(apk_path: &Path, xml_path: &str, aapt_path: &str) -> Option<String> {
+    let apk = apk_path.to_string_lossy().to_string();
+    let output = hidden_command(aapt_path)
+        .args(["dump", "xmltree", &apk, xml_path])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+
+    Some(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
+fn is_renderable_image_path(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(|extension| {
+            matches!(
+                extension.to_ascii_lowercase().as_str(),
+                "png" | "webp" | "jpg" | "jpeg"
+            )
+        })
+        .unwrap_or(false)
+}
+
+fn resolve_renderable_icon_path(
+    apk_path: &Path,
+    icon_path: &str,
+    aapt_path: &str,
+) -> Option<String> {
+    let referenced_ids = dump_xml_referenced_resource_ids(apk_path, icon_path, aapt_path);
+    let aapt2_path = sibling_aapt2_path(aapt_path)?;
+    let resources = dump_aapt2_resource_files(apk_path, &aapt2_path)?;
+    choose_best_icon_resource(&resources, &referenced_ids).map(|resource| resource.path.clone())
+}
+
+fn dump_xml_referenced_resource_ids(
+    apk_path: &Path,
+    icon_path: &str,
+    aapt_path: &str,
+) -> Vec<String> {
+    dump_xmltree(apk_path, icon_path, aapt_path)
+        .map(|output| parse_xmltree_resource_ids(&output))
+        .unwrap_or_default()
+}
+
+pub(crate) fn parse_xmltree_resource_ids(output: &str) -> Vec<String> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let marker = "=@";
+            let start = line.find(marker)? + marker.len();
+            let id = line[start..]
+                .chars()
+                .take_while(|ch| ch.is_ascii_hexdigit() || *ch == 'x')
+                .collect::<String>();
+            (!id.is_empty()).then_some(id.to_ascii_lowercase())
+        })
+        .collect()
+}
+
+fn sibling_aapt2_path(aapt_path: &str) -> Option<PathBuf> {
+    let aapt = Path::new(aapt_path);
+    let file_name = if cfg!(windows) { "aapt2.exe" } else { "aapt2" };
+    let candidate = aapt
+        .parent()
+        .unwrap_or_else(|| Path::new(""))
+        .join(file_name);
+    candidate.exists().then_some(candidate)
+}
+
+fn dump_aapt2_resource_files(apk_path: &Path, aapt2_path: &Path) -> Option<Vec<Aapt2ResourceFile>> {
+    let apk = apk_path.to_string_lossy().to_string();
+    let aapt2 = aapt2_path.to_string_lossy().to_string();
+    let output = hidden_command(&aapt2)
+        .args(["dump", "resources", &apk])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+
+    Some(parse_aapt2_resource_files(&String::from_utf8_lossy(
+        &output.stdout,
+    )))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Aapt2ResourceFile {
+    pub id: String,
+    pub name: String,
+    pub config: String,
+    pub path: String,
+    pub file_type: String,
+}
+
+pub(crate) fn parse_aapt2_resource_files(output: &str) -> Vec<Aapt2ResourceFile> {
+    let mut files = Vec::new();
+    let mut current_id: Option<String> = None;
+    let mut current_name: Option<String> = None;
+
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("resource ") {
+            let mut parts = rest.split_whitespace();
+            current_id = parts.next().map(|value| value.to_ascii_lowercase());
+            current_name = parts.next().map(str::to_string);
+            continue;
+        }
+
+        if !trimmed.contains("(file)") {
+            continue;
+        }
+
+        let (Some(id), Some(name)) = (&current_id, &current_name) else {
+            continue;
+        };
+        let Some(file_marker) = trimmed.find("(file)") else {
+            continue;
+        };
+        let before_file = trimmed[..file_marker].trim();
+        let config = before_file
+            .strip_prefix('(')
+            .and_then(|value| value.strip_suffix(')'))
+            .unwrap_or("")
+            .to_string();
+        let file_rest = trimmed[file_marker + "(file)".len()..].trim();
+        let Some((path, type_part)) = file_rest.split_once(" type=") else {
+            continue;
+        };
+
+        files.push(Aapt2ResourceFile {
+            id: id.clone(),
+            name: name.clone(),
+            config,
+            path: path.trim().to_string(),
+            file_type: type_part.trim().to_ascii_uppercase(),
+        });
+    }
+
+    files
+}
+
+fn choose_best_icon_resource<'a>(
+    resources: &'a [Aapt2ResourceFile],
+    referenced_ids: &[String],
+) -> Option<&'a Aapt2ResourceFile> {
+    resources
+        .iter()
+        .filter(|resource| {
+            is_renderable_image_path(&resource.path)
+                || matches!(resource.file_type.as_str(), "PNG" | "WEBP" | "JPEG" | "JPG")
+        })
+        .max_by_key(|resource| icon_resource_score(resource, referenced_ids))
+}
+
+fn icon_resource_score(resource: &Aapt2ResourceFile, referenced_ids: &[String]) -> i32 {
+    let mut score = 0;
+    let name = resource.name.to_ascii_lowercase();
+    let config = resource.config.to_ascii_lowercase();
+
+    if referenced_ids.iter().any(|id| id == &resource.id) {
+        score += 1000;
+    }
+    if name.contains("ic_launcher") {
+        score += 160;
+    } else if name.contains("launcher") {
+        score += 120;
+    }
+    if name.contains("foreground") || name.contains("component") {
+        score += 40;
+    }
+    if name.contains("logo") {
+        score += 40;
+    }
+    if name.contains("icon") {
+        score += 15;
+    }
+    if name.contains("background") {
+        score -= 80;
+    }
+    if config.contains("xxxhdpi") {
+        score += 40;
+    } else if config.contains("xxhdpi") {
+        score += 30;
+    } else if config.contains("xhdpi") {
+        score += 20;
+    } else if config.contains("hdpi") {
+        score += 10;
+    }
+
+    score
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct VectorDrawable {
+    pub viewport_width: f32,
+    pub viewport_height: f32,
+    pub paths: Vec<VectorPath>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct VectorPath {
+    pub fill_color: String,
+    pub path_data: String,
+    pub translate_x: f32,
+    pub translate_y: f32,
+}
+
+impl VectorDrawable {
+    fn to_svg(&self) -> String {
+        let mut svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {} {}">"#,
+            trim_float(self.viewport_width),
+            trim_float(self.viewport_height)
+        );
+        append_vector_paths(&mut svg, self);
+        svg.push_str("</svg>");
+        svg
+    }
+}
+
+pub(crate) fn parse_vector_xmltree(output: &str) -> Option<VectorDrawable> {
+    if !output.contains("E: vector") {
+        return None;
+    }
+
+    let mut viewport_width = None;
+    let mut viewport_height = None;
+    let mut current_translate_x = 0.0;
+    let mut current_translate_y = 0.0;
+    let mut current_path: Option<VectorPath> = None;
+    let mut paths = Vec::new();
+
+    for line in output.lines() {
+        let trimmed = line.trim();
+
+        if trimmed.starts_with("E: path") {
+            if let Some(path) = current_path.take() {
+                if !path.path_data.is_empty() {
+                    paths.push(path);
+                }
+            }
+            current_path = Some(VectorPath {
+                fill_color: "#000000".to_string(),
+                path_data: String::new(),
+                translate_x: current_translate_x,
+                translate_y: current_translate_y,
+            });
+            continue;
+        }
+
+        if trimmed.contains("android:viewportWidth") {
+            viewport_width = parse_aapt_float(trimmed).or(viewport_width);
+            continue;
+        }
+
+        if trimmed.contains("android:viewportHeight") {
+            viewport_height = parse_aapt_float(trimmed).or(viewport_height);
+            continue;
+        }
+
+        if trimmed.contains("android:translateX") {
+            current_translate_x = parse_aapt_float(trimmed).unwrap_or(0.0);
+            continue;
+        }
+
+        if trimmed.contains("android:translateY") {
+            current_translate_y = parse_aapt_float(trimmed).unwrap_or(0.0);
+            continue;
+        }
+
+        if trimmed.contains("android:fillColor") {
+            if let Some(path) = &mut current_path {
+                if let Some(color) = parse_aapt_color(trimmed) {
+                    path.fill_color = color;
+                }
+            }
+            continue;
+        }
+
+        if trimmed.contains("android:pathData") {
+            if let Some(path) = &mut current_path {
+                if let Some(path_data) = extract_double_quoted_value(trimmed) {
+                    path.path_data = path_data;
+                }
+            }
+        }
+    }
+
+    if let Some(path) = current_path {
+        if !path.path_data.is_empty() {
+            paths.push(path);
+        }
+    }
+
+    Some(VectorDrawable {
+        viewport_width: viewport_width?,
+        viewport_height: viewport_height?,
+        paths,
+    })
+}
+
+fn parse_aapt_float(line: &str) -> Option<f32> {
+    let marker = "(type 0x4)0x";
+    let start = line.find(marker)? + marker.len();
+    let hex = line[start..]
+        .chars()
+        .take_while(|ch| ch.is_ascii_hexdigit())
+        .collect::<String>();
+    let bits = u32::from_str_radix(&hex, 16).ok()?;
+    Some(f32::from_bits(bits))
+}
+
+fn parse_aapt_color(line: &str) -> Option<String> {
+    let marker = "(type 0x1d)0x";
+    let start = line.find(marker)? + marker.len();
+    let hex = line[start..]
+        .chars()
+        .take_while(|ch| ch.is_ascii_hexdigit())
+        .collect::<String>();
+    if hex.len() == 8 {
+        Some(format!("#{}", &hex[2..]))
+    } else if hex.len() == 6 {
+        Some(format!("#{hex}"))
+    } else {
+        None
+    }
+}
+
+fn extract_double_quoted_value(line: &str) -> Option<String> {
+    let start = line.find('"')? + 1;
+    let end = line[start..].find('"')? + start;
+    Some(line[start..end].to_string())
+}
+
+fn compose_adaptive_svg(vectors: &[VectorDrawable]) -> String {
+    let mut svg = String::from(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">"#,
+    );
+    svg.push_str(r#"<clipPath id="mask"><rect width="108" height="108" rx="24" ry="24"/></clipPath><g clip-path="url(#mask)">"#);
+    for vector in vectors {
+        svg.push_str(&format!(
+            r#"<svg x="0" y="0" width="108" height="108" viewBox="0 0 {} {}">"#,
+            trim_float(vector.viewport_width),
+            trim_float(vector.viewport_height)
+        ));
+        append_vector_paths(&mut svg, vector);
+        svg.push_str("</svg>");
+    }
+    svg.push_str("</g></svg>");
+    svg
+}
+
+fn append_vector_paths(svg: &mut String, vector: &VectorDrawable) {
+    for path in &vector.paths {
+        let transform = if path.translate_x != 0.0 || path.translate_y != 0.0 {
+            format!(
+                r#" transform="translate({} {})""#,
+                trim_float(path.translate_x),
+                trim_float(path.translate_y)
+            )
+        } else {
+            String::new()
+        };
+        svg.push_str(&format!(
+            r#"<path fill="{}" d="{}"{} />"#,
+            escape_svg_attr(&path.fill_color),
+            escape_svg_attr(&path.path_data),
+            transform
+        ));
+    }
+}
+
+fn trim_float(value: f32) -> String {
+    let mut value = format!("{value:.3}");
+    while value.contains('.') && value.ends_with('0') {
+        value.pop();
+    }
+    value.trim_end_matches('.').to_string()
+}
+
+fn escape_svg_attr(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 fn sanitize_path_segment(value: &str) -> String {
