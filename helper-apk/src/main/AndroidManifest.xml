@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.scrcpyappdock.bridge">
+
+    <!-- Android 11+: declare intent queries so PackageManager can see other apps -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+        </intent>
+    </queries>
+
+    <application
+        android:label="scrcpy-app-dock Bridge"
+        android:supportsRtl="true">
+
+        <provider
+            android:name=".BridgeProvider"
+            android:authorities="com.scrcpyappdock.bridge"
+            android:exported="true"
+            android:grantUriPermissions="true" />
+
+        <!-- No launcher activity: invisible to user -->
+
+    </application>
+</manifest>

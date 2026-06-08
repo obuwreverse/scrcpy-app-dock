@@ -2,6 +2,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { currentMonitor } from "@tauri-apps/api/window";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
+  clearAppMetadataCache,
   clearSmsMessages,
   closeAllWindows,
   closeWindow,
@@ -280,14 +281,29 @@ export default function App() {
   const [autoReadNotifications, setAutoReadNotifications] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [logLines, setLogLines] = useState<string[]>([]);
+  const [logExpanded, setLogExpanded] = useState(false);
+  const logEndRef = useRef<HTMLDivElement>(null);
+
+  function addLog(msg: string) {
+    const ts = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    const line = `${ts}  ${msg}`;
+    setLogLines((prev) => {
+      const next = [...prev, line];
+      return next.length > 50 ? next.slice(-50) : next;
+    });
+    setTimeout(() => logEndRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
+  }
 
   function showToast(text: string) {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     setToast(text);
+    addLog(text);
     toastTimer.current = setTimeout(() => { setToast(null); toastTimer.current = null; }, 3000);
   }
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
   const [appContextMenu, setAppContextMenu] = useState<AppContextMenu | null>(null);
+  const [showDeviceSwitcher, setShowDeviceSwitcher] = useState(false);
   const notificationPollInFlight = useRef(false);
 
   async function handleRefresh(scanAppsNow = true) {
@@ -312,6 +328,34 @@ export default function App() {
       if (scanAppsNow) {
         await scanConnectedDevices(deviceList);
       }
+    } catch (error) {
+      showToast(String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function forceRefresh() {
+    setBusy(true);
+    setToast(null);
+    try {
+      // Clear icon/name caches so everything re-fetches from scratch
+      await clearAppMetadataCache();
+      // Clear in-memory config caches for the current device
+      if (config) {
+        const canonical = activeDeviceSerial ?? "";
+        const deviceConfig = config.devices[canonical];
+        if (deviceConfig) {
+          for (const key of Object.keys(deviceConfig.apps)) {
+            deviceConfig.apps[key] = {
+              ...deviceConfig.apps[key],
+              iconCachePath: null,
+            };
+          }
+        }
+      }
+      await handleRefresh(true);
+      showToast("缓存已清空，正在重新同步");
     } catch (error) {
       showToast(String(error));
     } finally {
@@ -352,12 +396,20 @@ export default function App() {
       ]);
       showToast(`已同步 ${nextApps.length} 个 App`);
 
-      // Enrich apps that are still missing icons — run all in parallel
+      // Background enrichment: cache already loaded by hydrateAppFromConfig.
+      // For apps still missing icon:
+      //   - com.android.* → APK directly (no point scraping store)
+      //   - other apps   → try store (HTTP) first, then APK fallback
       const toEnrich = nextApps.filter((app) => !app.iconCachePath);
       if (toEnrich.length > 0) {
-        setEnrichState({ done: 0, total: toEnrich.length });
-        const tasks = toEnrich.map((app, index) =>
-          refreshAppMetadata(app.deviceSerial, app, "store")
+        const systemApps = toEnrich.filter((app) =>
+          app.packageName.startsWith("com.android."),
+        );
+        const normalApps = toEnrich.filter(
+          (app) => !app.packageName.startsWith("com.android."),
+        );
+        const enrichOne = (app: AppEntry, source: "store" | "apk") =>
+          refreshAppMetadata(app.deviceSerial, app, source)
             .then((refreshed) => {
               setApps((current) =>
                 current.map((item) =>
@@ -373,18 +425,61 @@ export default function App() {
                     : item,
                 ),
               );
-              setEnrichState((state) =>
-                state ? { ...state, done: state.done + 1 } : null,
-              );
+              return refreshed;
             })
-            .catch(() => {
-              // Best-effort per-app; one failure shouldn't stop the rest
-              setEnrichState((state) =>
-                state ? { ...state, done: state.done + 1 } : null,
-              );
-            }),
+            .catch((err: unknown) => {
+              addLog(`${displayName(app)} 获取失败: ${String(err)}`);
+              return undefined;
+            });
+
+        let done = 0;
+        const total = toEnrich.length;
+        setEnrichState({ done, total });
+        if (systemApps.length > 0) addLog(`正在从设备获取 ${systemApps.length} 个系统应用...`);
+        if (normalApps.length > 0) addLog(`正在在线获取 ${normalApps.length} 个应用...`);
+
+        // Phase 1a: system apps → APK (no HTTP for com.android.*)
+        if (systemApps.length > 0) {
+          await Promise.allSettled(
+            systemApps.map((app) =>
+              enrichOne(app, "apk").then(() => {
+                done++;
+                setEnrichState({ done, total });
+              }),
+            ),
+          );
+        }
+
+        // Phase 1b: normal apps → store (HTTP)
+        const storeResults: { app: AppEntry; refreshed?: AppEntry }[] = [];
+        if (normalApps.length > 0) {
+          const results = await Promise.allSettled(
+            normalApps.map((app) =>
+              enrichOne(app, "store").then((refreshed) => {
+                done++;
+                setEnrichState({ done, total });
+                return { app, refreshed };
+              }),
+            ),
+          );
+          for (const r of results) {
+            if (r.status === "fulfilled" && r.value) {
+              storeResults.push(r.value);
+            }
+          }
+        }
+
+        // Phase 2: APK fallback for normal apps still without icon
+        const stillNeedIcon = storeResults.filter(
+          (sr) => !sr.refreshed?.iconCachePath,
         );
-        await Promise.allSettled(tasks);
+        if (stillNeedIcon.length > 0) {
+          await Promise.allSettled(
+            stillNeedIcon.map(({ app }) => enrichOne(app, "apk")),
+          );
+        }
+
+        setEnrichState({ done: total, total });
       }
     } finally {
       setScanning(false);
@@ -791,82 +886,115 @@ export default function App() {
 
   return (
     <main className="app-shell">
-      <header className="dashboard-header">
-        <div className="device-card">
-          <button
-            className="device-card-main"
-            onClick={() => activeDevice && setActiveDeviceSerial(activeDevice.serial)}
-          >
-            <span className="phone-visual" aria-hidden="true">
-              <span />
+      {/* ── Top Bar ── */}
+      <header className="top-bar">
+        <button
+          className="device-select"
+          onClick={() => setShowDeviceSwitcher((v) => !v)}
+        >
+          <span className="device-select-phone" aria-hidden="true">
+            <span className="device-select-phone-screen" />
+          </span>
+          <span className="device-select-info">
+            <strong className="device-select-name">{activeDevice?.displayName ?? "未连接设备"}</strong>
+            <span className={`device-select-status ${activeDevice?.state === "connected" ? "on" : "off"}`}>
+              {activeDevice?.state === "connected" ? "已连接" : activeDevice?.state ?? "等待"}
             </span>
-            <span className="device-card-copy">
-              <strong>{activeDevice?.displayName ?? "未连接设备"}</strong>
-              <span>{deviceStatusText(activeDevice)}</span>
-            </span>
-            <span className="device-chevron" aria-hidden="true">›</span>
-          </button>
-          <div className="status-chips" aria-label="设备概览">
-            <span>{connectedCount} 台在线</span>
-            <span>{syncStatusText}</span>
-          </div>
+          </span>
+          <span className={`device-select-chevron ${showDeviceSwitcher ? "open" : ""}`} aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M5 3l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+          </span>
+        </button>
+
+        <div className="header-stats">
+          {activeDevice?.display && (
+            <span className="stat">{activeDevice.display.width}×{activeDevice.display.height}</span>
+          )}
+          <span className="stat">
+            <span className={`stat-dot ${connectedCount > 0 ? "on" : ""}`} />
+            {connectedCount} 台在线
+          </span>
+          <span className="stat stat-dim">{syncStatusText}</span>
         </div>
 
-        <div className="dashboard-actions">
-          <button className="ghost-action" onClick={() => void handleRefresh(true)} disabled={busy || scanning}>
+        <div className="header-actions">
+          <button className="btn-ghost" onClick={() => void handleRefresh(true)} disabled={busy || scanning}>
             同步 App
           </button>
-          <button className="icon-text-button" onClick={() => setSettingsOpen(true)}>
-            <span aria-hidden="true">⚙</span>
+          <button className="btn-ghost" onClick={() => setSettingsOpen(true)}>
             设置
           </button>
         </div>
       </header>
 
+      {/* ── Toast ── */}
       {toast && <div className="toast">{toast}</div>}
 
-      {devices.length > 1 && (
-        <section className="device-strip">
-          {devices.map((device) => (
-            <button
-              key={device.serial}
-              className={device.serial === activeDevice?.serial ? "device-pill active" : "device-pill"}
-              onClick={() => setActiveDeviceSerial(device.serial)}
-            >
-              <strong>{device.displayName}</strong>
-              <span>{deviceStatusText(device)}</span>
-            </button>
-          ))}
-        </section>
+      {/* ── Device Switcher ── */}
+      {showDeviceSwitcher && (
+        <div className="device-switcher-backdrop" onClick={() => setShowDeviceSwitcher(false)}>
+          <section className="device-switcher" onClick={(e) => e.stopPropagation()}>
+            <div className="device-switcher-head">
+              <h2>切换设备</h2>
+              <button className="close-btn" onClick={() => setShowDeviceSwitcher(false)}>×</button>
+            </div>
+            <div className="device-switcher-list">
+              {devices.map((device) => (
+                <button
+                  key={device.serial}
+                  className={device.serial === activeDevice?.serial ? "device-pill active" : "device-pill"}
+                  onClick={() => { setActiveDeviceSerial(device.serial); setShowDeviceSwitcher(false); }}
+                >
+                  <span className="device-pill-name">{device.displayName}</span>
+                  <span className="device-pill-meta">{device.model ?? device.serial}</span>
+                  <span className={`device-pill-status ${device.state === "connected" ? "on" : ""}`}>
+                    {device.state === "connected" ? "已连接" : device.state}
+                  </span>
+                </button>
+              ))}
+              {devices.length === 0 && <p className="muted">没有检测到设备</p>}
+            </div>
+          </section>
+        </div>
       )}
 
-      <section className="workspace-grid">
-        <section className="launcher-pane">
-          <div className="launcher-toolbar">
-            <div className="launcher-heading">
-              <div>
-                <h1>手机 App</h1>
-                <p>启动、排序和管理真实手机里的应用</p>
-              </div>
-              <div className="launcher-metrics">
-                <span>{visibleAppCount} 个可见</span>
-                <span>{running.length} 个运行</span>
-              </div>
-            </div>
+      {/* ── Workspace ── */}
+      <div className="workspace">
+        {/* Left: App Launcher */}
+        <section className="launcher">
+          <div className="launcher-head">
             <label className="search-box">
-              <span aria-hidden="true">⌕</span>
+              <svg className="search-icon" width="15" height="15" viewBox="0 0 15 15" fill="none">
+                <circle cx="6" cy="6" r="5" stroke="currentColor" strokeWidth="1.3"/>
+                <path d="M10 10l3.5 3.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/>
+              </svg>
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="搜索手机 App"
+                placeholder="搜索 App..."
               />
+              {query && (
+                <button className="search-clear" onClick={() => setQuery("")} aria-label="清除">
+                  ×
+                </button>
+              )}
             </label>
+            <div className="launcher-meta">
+              <span>{visibleAppCount} 个 App</span>
+              <span className="meta-sep">·</span>
+              <span>{running.length} 运行中</span>
+            </div>
           </div>
 
           <div className="app-sections">
             {favoriteApps.length > 0 && (
               <section className="app-group">
-                <h2><span aria-hidden="true">★</span>收藏</h2>
+                <h2 className="section-head">
+                  <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                    <path d="M7 1l1.8 3.6 4 .6-2.9 2.8.7 4L7 10.2 3.4 12l.7-4-2.9-2.8 4-.6L7 1z" fill="currentColor"/>
+                  </svg>
+                  收藏
+                </h2>
                 <div className="app-grid">
                   {favoriteApps.map((app) => (
                     <AppTile
@@ -883,42 +1011,47 @@ export default function App() {
               </section>
             )}
 
-            {regularApps.length > 0 && (
-              <section className="app-group">
-                <h2>全部应用</h2>
-                <div className="app-grid">
-                  {regularApps.map((app) => (
-                    <AppTile
-                      key={favoriteKey(app)}
-                      app={app}
-                      activeDevice={activeDevice}
-                      launch={launch}
-                      setDraggingKey={setDraggingKey}
-                      dropOnApp={dropOnApp}
-                      handleAppContextMenu={handleAppContextMenu}
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
-            {!scanning && sortedApps.length === 0 && (
-              <div className="empty-state">没有找到可启动的 App</div>
-            )}
-            {scanning && !enrichState && <div className="empty-state">正在同步手机 App...</div>}
-            {enrichState && <div className="empty-state">正在获取图标 (同步中 {enrichState.done}/{enrichState.total})</div>}
+            <section className="app-group">
+              <h2 className="section-head">全部应用</h2>
+              <div className="app-grid">
+                {regularApps.map((app) => (
+                  <AppTile
+                    key={favoriteKey(app)}
+                    app={app}
+                    activeDevice={activeDevice}
+                    launch={launch}
+                    setDraggingKey={setDraggingKey}
+                    dropOnApp={dropOnApp}
+                    handleAppContextMenu={handleAppContextMenu}
+                  />
+                ))}
+              </div>
+              {!scanning && sortedApps.length === 0 && (
+                <div className="empty-state">没有找到可启动的 App</div>
+              )}
+              {scanning && !enrichState && <div className="empty-state">正在同步...</div>}
+              {enrichState && <div className="empty-state">获取图标 {enrichState.done}/{enrichState.total}</div>}
+            </section>
           </div>
         </section>
 
-        <aside className="side-stack">
-          <section className="panel-section">
-            <div className="panel-title">
-              <h2>运行中窗口 <span>{running.length}</span></h2>
-              <button onClick={closeEverything} disabled={running.length === 0}>全部关闭</button>
+        {/* Right: Sidebar */}
+        <aside className="sidebar">
+          {/* Running Windows */}
+          <section className="panel">
+            <div className="panel-head">
+              <div className="panel-head-left">
+                <h3>运行中</h3>
+                <span className="panel-badge">{running.length}</span>
+              </div>
+              <button className="btn-ghost btn-sm" onClick={closeEverything} disabled={running.length === 0}>
+                全部关闭
+              </button>
             </div>
-            <div className="running-list">
+            <div className="panel-body">
               {Object.entries(runningByDevice).flatMap(([serial, windows]) =>
                 windows.map((window) => (
-                  <article key={window.id} className="running-card">
+                  <article key={window.id} className="running-item">
                     <AppIcon
                       app={{
                         deviceSerial: window.deviceSerial,
@@ -931,12 +1064,12 @@ export default function App() {
                         launchDefaults: window.profile,
                       }}
                     />
-                    <div>
-                      <strong>{window.title}</strong>
-                      <span>{deviceMap[serial]?.displayName ?? "手机窗口"} · USB</span>
-                    </div>
-                    <span className="running-dot" aria-hidden="true" />
-                    <button onClick={() => void closeOne(window.id)}>关闭</button>
+                    <span className="running-item-info">
+                      <span className="running-item-name">{window.title}</span>
+                      <span className="running-item-meta">{deviceMap[serial]?.displayName ?? "窗口"}</span>
+                    </span>
+                    <span className="running-dot" />
+                    <button className="close-btn" onClick={() => void closeOne(window.id)}>×</button>
                   </article>
                 )),
               )}
@@ -944,57 +1077,93 @@ export default function App() {
             </div>
           </section>
 
-          <section className="panel-section">
-            <div className="panel-title">
-              <h2>短信 / 通知</h2>
-              <button onClick={clearSmsInbox} disabled={smsMessages.length === 0}>清空</button>
+          {/* SMS / Notifications */}
+          <section className="panel">
+            <div className="panel-head">
+              <div className="panel-head-left">
+                <h3>通知</h3>
+                <span className="panel-badge">{smsMessages.length}</span>
+              </div>
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={autoReadNotifications}
+                  onChange={(event) => setAutoReadNotifications(event.target.checked)}
+                />
+                <span className="toggle-sw" /><small>自动</small>
+              </label>
+              <button className="btn-ghost btn-sm" onClick={clearSmsInbox} disabled={smsMessages.length === 0}>
+                清空
+              </button>
             </div>
-            <label className="toggle-row">
-              <input
-                type="checkbox"
-                checked={autoReadNotifications}
-                onChange={(event) => setAutoReadNotifications(event.target.checked)}
-              />
-              <span>自动读取</span>
-            </label>
-            <div className="message-list">
+            <div className="panel-body">
               {smsMessages.map((item) => (
-                <article key={item.id} className="message-card">
-                  <div>
+                <article key={item.id} className="msg-item">
+                  <div className="msg-item-head">
                     <strong>{sourceName(item)}</strong>
                     <span>{relativeTime(item.receivedAt)}</span>
                   </div>
                   <p>{messagePreview(item.body)}</p>
                 </article>
               ))}
-              {smsMessages.length === 0 && <p className="muted">收到短信后会显示在这里</p>}
+              {smsMessages.length === 0 && <p className="muted">收到通知后会显示在这里</p>}
             </div>
           </section>
 
-          <section className="panel-section">
-            <div className="panel-title">
-              <h2>布局</h2>
-              <button className="primary-action compact" onClick={saveCurrentLayout} disabled={running.length === 0}>保存当前布局</button>
+          {/* Layouts */}
+          <section className="panel">
+            <div className="panel-head">
+              <h3>布局</h3>
+              <div className="panel-head-spacer" />
+              <button className="btn-ghost btn-sm" onClick={saveCurrentLayout} disabled={running.length === 0}>
+                保存当前
+              </button>
             </div>
-            <input
-              value={layoutName}
-              onChange={(event) => setLayoutName(event.target.value)}
-              placeholder="布局名称"
-            />
-            <div className="layout-list">
+            <div className="panel-body">
+              <input
+                className="panel-input"
+                value={layoutName}
+                onChange={(event) => setLayoutName(event.target.value)}
+                placeholder="布局名称"
+              />
               {(config?.layouts ?? []).map((layout) => (
-                <article key={layout.id} className="layout-card">
-                  <strong>{layout.name}</strong>
-                  <span>{layout.items.length} 个窗口</span>
-                  <button onClick={() => void restoreSavedLayout(layout)}>恢复</button>
-                  <button onClick={() => void removeLayout(layout)}>删除</button>
+                <article key={layout.id} className="layout-item">
+                  <span className="layout-item-name">{layout.name}</span>
+                  <span className="layout-item-count">{layout.items.length}</span>
+                  <button className="btn-ghost btn-sm" onClick={() => void restoreSavedLayout(layout)}>恢复</button>
+                  <button className="btn-ghost btn-sm" onClick={() => void removeLayout(layout)}>删除</button>
                 </article>
               ))}
+              {(config?.layouts ?? []).length === 0 && <p className="muted">保存窗口布局以便快速恢复</p>}
             </div>
           </section>
         </aside>
-      </section>
+      </div>
 
+      {/* ── Status Log ── */}
+      <div className={`status-log ${logExpanded ? "expanded" : ""}`}>
+        <button
+          className="status-log-toggle"
+          onClick={() => setLogExpanded((v) => !v)}
+          title={logExpanded ? "收起日志" : "展开日志"}
+        >
+          <span className="status-log-arrow">{logExpanded ? "▼" : "▲"}</span>
+          <span className="status-log-latest">
+            {logLines.length > 0 ? logLines[logLines.length - 1] : "就绪"}
+          </span>
+        </button>
+        {logExpanded && (
+          <div className="status-log-body">
+            {logLines.length === 0 && <div className="status-log-empty">暂无日志</div>}
+            {logLines.map((line, i) => (
+              <div key={i} className="status-log-line">{line}</div>
+            ))}
+            <div ref={logEndRef} />
+          </div>
+        )}
+      </div>
+
+      {/* ── Context Menu ── */}
       {appContextMenu && (
         <div
           className="context-menu"
@@ -1002,162 +1171,114 @@ export default function App() {
           onClick={(event) => event.stopPropagation()}
         >
           <button onClick={() => void toggleFavorite(appContextMenu.app)}>
-            <span aria-hidden="true">☆</span>
-            {appContextMenu.app.favorite ? "取消收藏" : "收藏"}
+            {appContextMenu.app.favorite ? "☆ 取消收藏" : "★ 收藏"}
           </button>
-          <button onClick={() => void editAlias(appContextMenu.app)}>改名</button>
+          <button onClick={() => void editAlias(appContextMenu.app)}>✎ 改名</button>
+          <hr />
           <button onClick={() => void refreshOneApp(appContextMenu.app, "store")}>
-            <span aria-hidden="true">⇧</span>
             由应用商店刷新
           </button>
           <button onClick={() => void refreshOneApp(appContextMenu.app, "apk")}>
-            <span aria-hidden="true">⇪</span>
             由 APK 刷新
           </button>
-          <button onClick={() => { setAppContextMenu(null); showToast(appContextMenu.app.packageName); }}>
-            <span aria-hidden="true">⌘</span>
+          <hr />
+          <button onClick={() => { const pkg = appContextMenu.app.packageName; setAppContextMenu(null); navigator.clipboard.writeText(pkg).then(() => showToast("已复制: " + pkg)).catch(() => showToast(pkg)); }}>
             查看包名
           </button>
         </div>
       )}
 
+      {/* ── Settings ── */}
       {settingsOpen && (
         <div className="settings-overlay">
           <section className="settings-panel">
-            <aside className="settings-nav" aria-label="设置分类">
+            <div className="settings-head">
               <h2>设置</h2>
-              <button className="active" type="button"><span aria-hidden="true">⚙</span>常规</button>
-              <button type="button"><span aria-hidden="true">▣</span>窗口</button>
-              <button type="button"><span aria-hidden="true">⌨</span>输入控制</button>
-              <button type="button"><span aria-hidden="true">⌘</span>快捷键</button>
-              <button type="button"><span aria-hidden="true">ⓘ</span>关于</button>
-            </aside>
-            <div className="settings-main">
-              <div className="settings-topbar">
-                <h2>常规</h2>
-                <button className="close-button" onClick={() => setSettingsOpen(false)}>×</button>
-              </div>
-              <div className="settings-content">
-                <label>
-                  <span>ADB 路径</span>
-                  <div className="input-with-action">
+              <button className="close-btn" onClick={() => setSettingsOpen(false)}>×</button>
+            </div>
+            <div className="settings-body">
+
+              <div className="settings-sect">
+                <div className="settings-sect-title">工具路径</div>
+                <label className="field">
+                  <span className="field-label">ADB</span>
+                  <span className="field-row">
                     <input value={adbPath} onChange={(event) => setAdbPath(event.target.value)} />
-                    <button className="small-action" type="button">
-                      浏览
-                    </button>
-                  </div>
+                    <button className="btn-ghost btn-sm" type="button">浏览</button>
+                  </span>
                 </label>
-                <label>
-                  <span>scrcpy 路径</span>
-                  <div className="input-with-action">
+                <label className="field">
+                  <span className="field-label">scrcpy</span>
+                  <span className="field-row">
                     <input value={scrcpyPath} onChange={(event) => setScrcpyPath(event.target.value)} />
-                    <button className="small-action" type="button">
-                      浏览
-                    </button>
-                  </div>
+                    <button className="btn-ghost btn-sm" type="button">浏览</button>
+                  </span>
                 </label>
-                <label>
-                  <span>aapt 路径</span>
-                  <div className="input-with-action">
+                <label className="field">
+                  <span className="field-label">aapt</span>
+                  <span className="field-row">
                     <input value={aaptPath} onChange={(event) => setAaptPath(event.target.value)} />
-                    <button className="small-action" type="button">
-                      浏览
-                    </button>
-                  </div>
+                    <button className="btn-ghost btn-sm" type="button">浏览</button>
+                  </span>
                 </label>
-                <div className="settings-grid">
-                <label>
-                  <span>窗口宽度</span>
-                  <input
-                    type="number"
-                    value={config?.defaults.window.width ?? 540}
-                    onChange={(event) =>
-                      updateDefaultProfile({
-                        window: {
-                          ...(config?.defaults.window ?? fallbackProfile.window),
-                          width: Number(event.target.value) || null,
-                        },
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  <span>窗口高度</span>
-                  <input
-                    type="number"
-                    value={config?.defaults.window.height ?? 1200}
-                    onChange={(event) =>
-                      updateDefaultProfile({
-                        window: {
-                          ...(config?.defaults.window ?? fallbackProfile.window),
-                          height: Number(event.target.value) || null,
-                        },
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  <span>输入模式</span>
-                  <select
-                    value={config?.defaults.input.mode ?? "default"}
-                    onChange={(event) =>
-                      updateDefaultProfile({
-                        input: {
-                          ...(config?.defaults.input ?? fallbackProfile.input),
-                          mode: event.target.value as AppConfig["defaults"]["input"]["mode"],
-                        },
-                      })
-                    }
-                  >
+              </div>
+
+              <div className="settings-sect">
+                <div className="settings-sect-title">默认窗口</div>
+                <div className="settings-row">
+                  <label className="sfield">
+                    <span className="field-label">宽度</span>
+                    <input type="number" value={config?.defaults.window.width ?? 540} onChange={(event) => updateDefaultProfile({ window: { ...(config?.defaults.window ?? fallbackProfile.window), width: Number(event.target.value) || null } })} />
+                  </label>
+                  <label className="sfield">
+                    <span className="field-label">高度</span>
+                    <input type="number" value={config?.defaults.window.height ?? 1200} onChange={(event) => updateDefaultProfile({ window: { ...(config?.defaults.window ?? fallbackProfile.window), height: Number(event.target.value) || null } })} />
+                  </label>
+                </div>
+                <label className="sfield">
+                  <span className="field-label">输入模式</span>
+                  <select value={config?.defaults.input.mode ?? "default"} onChange={(event) => updateDefaultProfile({ input: { ...(config?.defaults.input ?? fallbackProfile.input), mode: event.target.value as AppConfig["defaults"]["input"]["mode"] } })}>
                     <option value="default">正常操作</option>
                     <option value="disabled">只看不操作</option>
                     <option value="custom">自定义</option>
                   </select>
                 </label>
               </div>
-              <label className="toggle-row">
-                <input
-                  type="checkbox"
-                  checked={config?.defaults.audio.enabled ?? true}
-                  onChange={(event) => updateDefaultProfile({ audio: { enabled: event.target.checked } })}
-                />
-                <span>启用声音</span>
-              </label>
-              <label className="toggle-row">
-                <input
-                  type="checkbox"
-                  checked={config?.defaults.showSystemDecorations ?? true}
-                  onChange={(event) =>
-                    updateDefaultProfile({ showSystemDecorations: event.target.checked })
-                  }
-                />
-                <span>显示手机窗口系统装饰</span>
-              </label>
-              <label>
-                <span>额外 scrcpy 参数</span>
-                <input
-                  value={(config?.defaults.extraScrcpyArgs ?? []).join(" ")}
-                  onChange={(event) =>
-                    updateDefaultProfile({
-                      extraScrcpyArgs: event.target.value.split(/\s+/).filter(Boolean),
-                    })
-                  }
-                />
-              </label>
-              <div className="runtime-status">
-                <span>ADB {runtime?.adb.available ? "正常" : "不可用"}</span>
-                <span>scrcpy {runtime?.scrcpy.available ? "正常" : "不可用"}</span>
-                <span>aapt {aaptPath.trim() ? "已配置" : "未配置"}</span>
+
+              <div className="settings-sect">
+                <div className="settings-sect-title">选项</div>
+                <label className="stoggle">
+                  <input type="checkbox" checked={config?.defaults.audio.enabled ?? true} onChange={(event) => updateDefaultProfile({ audio: { enabled: event.target.checked } })} />
+                  <span className="stoggle-sw" />
+                  <small>启用声音</small>
+                </label>
+                <label className="stoggle">
+                  <input type="checkbox" checked={config?.defaults.showSystemDecorations ?? true} onChange={(event) => updateDefaultProfile({ showSystemDecorations: event.target.checked })} />
+                  <span className="stoggle-sw" />
+                  <small>显示窗口系统装饰</small>
+                </label>
+                <label className="sfield">
+                  <span className="field-label">额外 scrcpy 参数</span>
+                  <input value={(config?.defaults.extraScrcpyArgs ?? []).join(" ")} onChange={(event) => updateDefaultProfile({ extraScrcpyArgs: event.target.value.split(/\s+/).filter(Boolean) })} />
+                </label>
               </div>
+
+              <div className="settings-sect">
+                <div className="runtime-badges">
+                  <span className={`rbadge ${runtime?.adb.available ? "ok" : ""}`}>ADB {runtime?.adb.available ? "OK" : "NO"}</span>
+                  <span className={`rbadge ${runtime?.scrcpy.available ? "ok" : ""}`}>scrcpy {runtime?.scrcpy.available ? "OK" : "NO"}</span>
+                  <span className={`rbadge ${aaptPath.trim() ? "ok" : ""}`}>aapt {aaptPath.trim() ? "OK" : "NO"}</span>
+                </div>
+              </div>
+
             </div>
-              <div className="settings-actions-row">
-                <button className="ghost-action" onClick={() => void handleRefresh(true)} disabled={busy || scanning}>
-                  强制刷新 App
-                </button>
-                <button className="primary-action" onClick={saveRuntimeConfig} disabled={busy || !config}>
-                  保存设置
-                </button>
-              </div>
+            <div className="settings-foot">
+              <button className="btn-ghost" onClick={() => void forceRefresh()} disabled={busy || scanning}>
+                强制刷新 App
+              </button>
+              <button className="btn-primary" onClick={saveRuntimeConfig} disabled={busy || !config}>
+                保存设置
+              </button>
             </div>
           </section>
         </div>

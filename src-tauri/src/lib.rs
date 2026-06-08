@@ -1,5 +1,6 @@
 use tauri::Manager;
 
+#[allow(dead_code)]
 pub mod adb;
 pub mod commands;
 pub mod config;
@@ -34,6 +35,7 @@ pub fn run() {
             commands::list_devices,
             commands::scan_apps,
             commands::refresh_app_metadata,
+            commands::clear_app_metadata_cache,
             commands::launch_app,
             commands::list_running_windows,
             commands::close_window,

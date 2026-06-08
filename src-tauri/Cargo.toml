@@ -25,7 +25,3 @@ thiserror = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
 clap = { version = "4", features = ["derive"] }
 image = { version = "0.25", default-features = false, features = ["png", "webp"] }
-
-[[bin]]
-name = "debug-icons"
-path = "src/debug_icons.rs"

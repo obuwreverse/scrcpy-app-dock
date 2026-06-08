@@ -28,6 +28,13 @@ mod windows_impl {
         bottom: i32,
     }
 
+    #[repr(C)]
+    #[derive(Default)]
+    struct Point {
+        x: i32,
+        y: i32,
+    }
+
     struct WindowSearch {
         pid: u32,
         hwnd: Hwnd,
@@ -40,17 +47,18 @@ mod windows_impl {
         ) -> Bool;
         fn GetWindowThreadProcessId(hwnd: Hwnd, process_id: *mut u32) -> u32;
         fn IsWindowVisible(hwnd: Hwnd) -> Bool;
-        fn GetWindowRect(hwnd: Hwnd, rect: *mut Rect) -> Bool;
         fn GetClientRect(hwnd: Hwnd, rect: *mut Rect) -> Bool;
+        fn ClientToScreen(hwnd: Hwnd, point: *mut Point) -> Bool;
     }
 
     pub fn launch_window_for_pid(pid: u32) -> Option<WindowDefaults> {
         let hwnd = find_visible_window_for_pid(pid)?;
-        let mut outer = Rect::default();
         let mut client = Rect::default();
+        let mut client_origin = Point { x: 0, y: 0 };
 
         let ok = unsafe {
-            GetWindowRect(hwnd, &mut outer) != 0 && GetClientRect(hwnd, &mut client) != 0
+            GetClientRect(hwnd, &mut client) != 0
+                && ClientToScreen(hwnd, &mut client_origin) != 0
         };
         if !ok {
             return None;
@@ -59,8 +67,8 @@ mod windows_impl {
         let width = (client.right - client.left).max(1) as u32;
         let height = (client.bottom - client.top).max(1) as u32;
         Some(WindowDefaults {
-            x: Some(outer.left),
-            y: Some(outer.top),
+            x: Some(client_origin.x),
+            y: Some(client_origin.y),
             width: Some(width),
             height: Some(height),
         })

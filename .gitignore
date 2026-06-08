@@ -7,3 +7,9 @@ target/
 src-tauri/target/
 config/*.local.json
 *.log
+debug-icons-out/
+
+# helper APK build artifacts
+helper-apk/build/
+helper-apk/*.apk
+!src-tauri/helper.apk

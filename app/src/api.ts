@@ -34,6 +34,10 @@ export function refreshAppMetadata(deviceSerial: string, app: AppEntry, source: 
   return invoke<AppEntry>("refresh_app_metadata", { deviceSerial, app, source });
 }
 
+export function clearAppMetadataCache() {
+  return invoke<void>("clear_app_metadata_cache");
+}
+
 export function launchApp(request: LaunchRequest, deviceDisplayName: string) {
   return invoke<RunningWindow>("launch_app", { request, deviceDisplayName });
 }

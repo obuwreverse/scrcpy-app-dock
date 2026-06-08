@@ -201,14 +201,12 @@ pub async fn refresh_app_metadata(
     let config = state.config.lock().clone();
     let project_dir = state.project_dir.clone();
     let refresh_device_serial = device_serial.clone();
-    let aapt_path = config.runtime.aapt_path.clone();
     let refreshed = run_blocking(move || {
         let adb = AdbAdapter::new(config.runtime.adb_path.clone());
         Ok(adb.refresh_app_metadata(
             &refresh_device_serial,
             &app,
             &project_dir.join("app-metadata"),
-            &aapt_path,
             refresh_source,
         ))
     })
@@ -494,6 +492,20 @@ pub async fn read_device_notifications(
             ),
         );
         Ok(messages)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn clear_app_metadata_cache(state: State<'_, AppState>) -> AppResult<()> {
+    let project_dir = state.project_dir.clone();
+    run_blocking(move || {
+        let metadata_dir = project_dir.join("app-metadata");
+        if metadata_dir.exists() {
+            std::fs::remove_dir_all(&metadata_dir)?;
+        }
+        append_log(&project_dir, "cleared app metadata cache");
+        Ok(())
     })
     .await
 }

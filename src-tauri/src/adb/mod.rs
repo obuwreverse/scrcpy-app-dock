@@ -267,7 +267,6 @@ impl AdbAdapter {
         serial: &str,
         app: &AppEntry,
         cache_dir: &Path,
-        aapt_path: &str,
         source: AppMetadataRefreshSource,
     ) -> AppEntry {
         let package_dir = package_metadata_dir(cache_dir, serial, &app.package_name);
@@ -291,10 +290,9 @@ impl AdbAdapter {
                 }
             }
             AppMetadataRefreshSource::Store => {}
-            AppMetadataRefreshSource::Apk if !aapt_path.is_empty() => {
+            AppMetadataRefreshSource::Apk => {
                 if let Some(metadata) = cache_package_apk_metadata(
                     &self.adb_path,
-                    aapt_path,
                     serial,
                     &app.package_name,
                     &package_dir,
@@ -303,7 +301,6 @@ impl AdbAdapter {
                     apply_metadata_to_app(&mut refreshed, metadata);
                 }
             }
-            AppMetadataRefreshSource::Apk => {}
         }
 
         refreshed
@@ -314,7 +311,7 @@ impl AdbAdapter {
         serial: &str,
         apps: &mut [AppEntry],
         cache_dir: &Path,
-        aapt_path: &str,
+        _aapt_path: &str,
     ) {
         cleanup_legacy_device_metadata_dirs(cache_dir, serial, apps);
 
@@ -360,7 +357,7 @@ impl AdbAdapter {
         // Phase 2: APK fallback for packages still without cached metadata.
         // This covers com.android.* system packages as well as apps whose
         // online store scraping produced no label or icon.
-        if !aapt_path.is_empty() {
+        {
             let packages_needing_apk: Vec<String> = {
                 let mut seen = std::collections::BTreeSet::new();
                 apps.iter()
@@ -382,7 +379,6 @@ impl AdbAdapter {
                         scope.spawn(move || {
                             let _ = cache_package_apk_metadata(
                                 adb_path,
-                                aapt_path,
                                 serial,
                                 package_name,
                                 &package_dir,
@@ -1857,160 +1853,99 @@ fn cleanup_legacy_device_metadata_dirs(cache_dir: &Path, serial: &str, apps: &[A
     }
 }
 
-/// Fallback: extract app label and icon from the installed APK using aapt.
-/// Pulls the APK from device, runs aapt dump badging to get the label, then
-/// uses aapt dump xmltree + aapt2 to resolve and render the icon.
+// ── On-device bridge (ContentProvider) ──────────────────────────────────────
+
+const BRIDGE_PACKAGE: &str = "com.scrcpyappdock.bridge";
+const BRIDGE_AUTHORITY: &str = "com.scrcpyappdock.bridge";
+
+fn ensure_bridge_installed(adb_path: &str, serial: &str) -> bool {
+    let check = match hidden_command(adb_path)
+        .args(["-s", serial, "shell", "pm", "list", "packages", BRIDGE_PACKAGE])
+        .output()
+    {
+        Ok(o) if o.status.success() => o,
+        _ => return false,
+    };
+    if String::from_utf8_lossy(&check.stdout).contains(BRIDGE_PACKAGE) {
+        return true;
+    }
+    let apk_bytes = include_bytes!("../../helper.apk");
+    let tmp = std::env::temp_dir().join("scrcpy_bridge.apk");
+    let _ = fs::write(&tmp, apk_bytes);
+    let install = match hidden_command(adb_path)
+        .args(["-s", serial, "install", &tmp.to_string_lossy()])
+        .output()
+    {
+        Ok(o) => o,
+        Err(_) => { let _ = fs::remove_file(&tmp); return false; }
+    };
+    let _ = fs::remove_file(&tmp);
+    install.status.success()
+}
+
+fn fetch_metadata_via_bridge(
+    adb_path: &str, serial: &str, package_name: &str,
+    package_dir: &Path, force_unique_icon: bool,
+) -> Option<OnlineAppMetadata> {
+    let uri = format!("content://{}/{}", BRIDGE_AUTHORITY, package_name);
+    let label = {
+        let out = hidden_command(adb_path)
+            .args(["-s", serial, "shell", "content", "query", "--uri", &uri, "--projection", "label"])
+            .output().ok()?;
+        if !out.status.success() { return None; }
+        parse_cursor_column(&String::from_utf8_lossy(&out.stdout), "label")?
+    };
+    let remote_icon = {
+        let out = hidden_command(adb_path)
+            .args(["-s", serial, "shell", "content", "query", "--uri", &uri, "--projection", "icon_path"])
+            .output().ok()?;
+        if !out.status.success() { return None; }
+        parse_cursor_column(&String::from_utf8_lossy(&out.stdout), "icon_path")?
+    };
+    let target = package_dir.join(apk_icon_cache_file_name("png", force_unique_icon));
+    if !target.exists() {
+        let pull = hidden_command(adb_path)
+            .args(["-s", serial, "pull", &remote_icon]).arg(&target)
+            .output().ok()?;
+        if !pull.status.success() || !target.exists() { return None; }
+    }
+    let _ = hidden_command(adb_path)
+        .args(["-s", serial, "shell", "rm", "-f", &remote_icon]).output();
+    Some(OnlineAppMetadata {
+        parser_version: ONLINE_METADATA_PARSER_VERSION,
+        source: OnlineAppMetadataSource::ApkFallback,
+        label: Some(label),
+        icon_url: None,
+        icon_cache_path: Some(target.to_string_lossy().to_string()),
+    })
+}
+
+fn parse_cursor_column(stdout: &str, column: &str) -> Option<String> {
+    let prefix = format!("{}=", column);
+    stdout.lines().find_map(|line| {
+        let t = line.trim();
+        if !t.starts_with("Row:") { return None; }
+        t.find(&prefix).map(|i| t[i + prefix.len()..].trim().to_string())
+    }).filter(|v| !v.is_empty())
+}
+
+/// Extract app label and icon using the on-device bridge ContentProvider.
 fn cache_package_apk_metadata(
     adb_path: &str,
-    aapt_path: &str,
     serial: &str,
     package_name: &str,
     package_dir: &Path,
     force_unique_icon: bool,
 ) -> Option<OnlineAppMetadata> {
     fs::create_dir_all(package_dir).ok()?;
-
-    // 1. adb shell pm path <package> to get the APK path on device
-    let pm_output = hidden_command(adb_path)
-        .args(["-s", serial, "shell", "pm", "path", package_name])
-        .output()
-        .ok()?;
-    if !pm_output.status.success() {
+    if !ensure_bridge_installed(adb_path, serial) {
         return None;
     }
-    let stdout = String::from_utf8_lossy(&pm_output.stdout);
-    let remote_apk = stdout
-        .lines()
-        .find_map(|line| line.strip_prefix("package:").map(|s| s.trim()))?;
-
-    // 2. adb pull to cache it locally
-    let apk_path = package_dir.join("base.apk");
-    if !apk_path.exists() {
-        let pull_status = hidden_command(adb_path)
-            .args(["-s", serial, "pull", remote_apk])
-            .arg(&apk_path)
-            .output()
-            .ok()?;
-        if !pull_status.status.success() {
-            return None;
-        }
-    }
-
-    // 3. aapt dump badging to get label
-    let badging_output = hidden_command(aapt_path)
-        .arg("dump")
-        .arg("badging")
-        .arg(&apk_path)
-        .output()
-        .ok()?;
-    if !badging_output.status.success() {
-        let _ = fs::remove_file(&apk_path);
-        return None;
-    }
-    let badging_text = String::from_utf8_lossy(&badging_output.stdout);
-
-    let label = badging_text
-        .lines()
-        .find_map(|line| {
-            let trimmed = line.trim();
-            if !trimmed.starts_with("application:") && !trimmed.starts_with("application-label:") {
-                return None;
-            }
-            // Parse: application-label:'WeChat'
-            if let Some(value) = trimmed.strip_prefix("application-label:'") {
-                return value.strip_suffix('\'').map(|s| s.to_string());
-            }
-            // Parse: application: label='WeChat' icon=...
-            for part in trimmed.split_whitespace() {
-                if let Some(value) = part.strip_prefix("label='") {
-                    return value.strip_suffix('\'').map(|s| s.to_string());
-                }
-            }
-            None
-        })
-        .or_else(|| {
-            // Also try the simpler application-label line
-            badging_text.lines().find_map(|line| {
-                let trimmed = line.trim();
-                if trimmed.starts_with("application-label:'") {
-                    let rest = trimmed.strip_prefix("application-label:'")?;
-                    rest.strip_suffix('\'').map(|s| s.to_string())
-                } else {
-                    None
-                }
-            })
-        });
-
-    // 4. Extract icon from APK using aapt dump badging icon path.
-    //    Adaptive icons put an .xml on the "application:" line and PNGs on
-    //    "application-icon-<density>:" lines. Prefer the highest-density PNG,
-    //    then non-XML from application:, then fall back to any icon path.
-    let icon_path_in_apk: Option<String> = {
-        let mut icon_candidates: Vec<(u32, String)> = Vec::new();
-        for line in badging_text.lines() {
-            let trimmed = line.trim();
-            let (density, path): (u32, Option<&str>) =
-                if let Some(rest) = trimmed.strip_prefix("application-icon-") {
-                    // application-icon-160:'res/mimap-mdpi-v4/ic_launcher.png'
-                    let (density_str, path_part) = rest.split_once(':')?;
-                    let density = density_str.parse::<u32>().ok().unwrap_or(0);
-                    let path = path_part.trim_matches('\'');
-                    (density, Some(path))
-                } else if trimmed.starts_with("application:") {
-                    // application: label='App' icon='res/mimap-xxxhdpi/ic_launcher.png'
-                    let path = trimmed
-                        .split_whitespace()
-                        .find_map(|part| part.strip_prefix("icon='")?.strip_suffix('\''));
-                    (0, path)
-                } else {
-                    continue;
-                };
-            if let Some(path) = path {
-                icon_candidates.push((density, path.to_string()));
-            }
-        }
-        if icon_candidates.is_empty() {
-            None
-        } else {
-            // Prefer highest density, and prefer PNG over XML at the same density
-            icon_candidates.sort_by(|a, b| {
-                let a_is_xml = a.1.ends_with(".xml");
-                let b_is_xml = b.1.ends_with(".xml");
-                b.0.cmp(&a.0).then_with(|| a_is_xml.cmp(&b_is_xml))
-            });
-            Some(icon_candidates[0].1.clone())
-        }
-    };
-
-    let icon_cache_path = icon_path_in_apk.and_then(|icon_path| {
-        let cached_icon = if icon_path.to_ascii_lowercase().ends_with(".xml") {
-            cache_adaptive_icon_from_apk(
-                aapt_path,
-                &apk_path,
-                package_dir,
-                &icon_path,
-                force_unique_icon,
-            )
-        } else {
-            cache_image_icon_from_apk(&apk_path, package_dir, &icon_path, force_unique_icon)
-        }?;
-        Some(cached_icon.to_string_lossy().to_string())
-    });
-
-    let metadata = OnlineAppMetadata {
-        parser_version: ONLINE_METADATA_PARSER_VERSION,
-        source: OnlineAppMetadataSource::ApkFallback,
-        label: label.clone(),
-        icon_url: None,
-        icon_cache_path: icon_cache_path.clone(),
-    };
-
-    if metadata.label.is_some() || metadata.icon_cache_path.is_some() {
-        let _ = write_cached_online_metadata(package_dir, &metadata);
-        Some(metadata)
-    } else {
-        None
-    }
+    let meta = fetch_metadata_via_bridge(
+        adb_path, serial, package_name, package_dir, force_unique_icon,
+    )?;
+    let _ = write_cached_online_metadata(package_dir, &meta);
+    Some(meta)
 }
 
 fn push_notification(
