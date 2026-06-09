@@ -254,12 +254,19 @@ pub fn launch_app(
 ) -> AppResult<RunningWindow> {
     let config = state.config.lock().clone();
     let adapter = ScrcpyAdapter::new(config.runtime.scrcpy_path);
+    let args = adapter.build_args(&request);
+    let cmdline = std::iter::once(adapter.path().to_string())
+        .chain(args.iter().cloned())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let title = request.title.clone();
     let stderr_log_path = state.project_dir.join("logs").join(format!(
         "scrcpy-{}.log",
         request.device_serial.replace(['\\', '/', ':'], "_")
     ));
-    let window = state.process_manager.lock().launch(
+    let window = state.process_manager.lock().launch_with_args(
         &adapter,
+        &args,
         request,
         device_display_name,
         Some(stderr_log_path),
@@ -267,8 +274,7 @@ pub fn launch_app(
     append_log(
         &state.project_dir,
         &format!(
-            "launched window id={} device={} package={} pid={}",
-            window.id, window.device_serial, window.package_name, window.pid
+            "启动: {} ({})", title, cmdline
         ),
     );
     Ok(window)

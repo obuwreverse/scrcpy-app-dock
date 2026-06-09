@@ -18,6 +18,11 @@ impl AppState {
         let config_store = ConfigStore::new(project_dir.join("app-dock.json"));
         let config = config_store.load().unwrap_or_default();
 
+        // Truncate log file on startup (log panel is ephemeral)
+        let log_dir = project_dir.join("logs");
+        let _ = std::fs::create_dir_all(&log_dir);
+        let _ = std::fs::write(log_dir.join("app.log"), "");
+
         Self {
             project_dir,
             config_store,

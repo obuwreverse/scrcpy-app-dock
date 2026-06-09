@@ -307,6 +307,7 @@ export default function App() {
   const [showDeviceSwitcher, setShowDeviceSwitcher] = useState(false);
   const notificationPollInFlight = useRef(false);
   const autoScanDeviceRef = useRef<string | null>(null);
+  const lastLogCount = useRef(0);
 
   async function handleRefresh(scanAppsNow = true) {
     setBusy(true);
@@ -759,6 +760,25 @@ export default function App() {
       window.removeEventListener("blur", closeMenu);
     };
   }, [appContextMenu]);
+
+  // Merge backend log file lines into the ephemeral log panel
+  useEffect(() => {
+    const timer = window.setInterval(async () => {
+      try {
+        const { getRecentLogs } = await import("./api");
+        const lines = await getRecentLogs();
+        if (lines.length > lastLogCount.current) {
+          const newLines = lines.slice(lastLogCount.current);
+          lastLogCount.current = lines.length;
+          setLogLines((prev) => {
+            const next = [...prev, ...newLines];
+            return next.length > 80 ? next.slice(-80) : next;
+          });
+        }
+      } catch { /* best-effort */ }
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const timer = window.setInterval(async () => {

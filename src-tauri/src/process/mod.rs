@@ -54,6 +54,18 @@ impl ProcessManager {
         device_display_name: String,
         stderr_log_path: Option<PathBuf>,
     ) -> AppResult<RunningWindow> {
+        let args = adapter.build_args(&request);
+        self.launch_with_args(adapter, &args, request, device_display_name, stderr_log_path)
+    }
+
+    pub fn launch_with_args(
+        &mut self,
+        adapter: &ScrcpyAdapter,
+        args: &[String],
+        request: LaunchRequest,
+        device_display_name: String,
+        stderr_log_path: Option<PathBuf>,
+    ) -> AppResult<RunningWindow> {
         self.refresh_exited();
         let key = RunningWindowKey::new(
             &request.device_serial,
@@ -71,7 +83,6 @@ impl ProcessManager {
         }
         self.children.remove(&key);
 
-        let args = adapter.build_args(&request);
         let stderr = match stderr_log_path {
             Some(path) => {
                 if let Some(parent) = path.parent() {
@@ -84,7 +95,7 @@ impl ProcessManager {
         };
 
         let child = hidden_command(adapter.path())
-            .args(args)
+            .args(args.iter().cloned())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(stderr)
