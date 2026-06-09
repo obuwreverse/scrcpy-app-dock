@@ -82,6 +82,14 @@ export function logMessage(message: string) {
   return invoke<void>("log_message", { message });
 }
 
+export function getDeviceVolume(deviceSerial: string) {
+  return invoke<number>("get_device_volume", { deviceSerial });
+}
+
+export function setDeviceVolume(deviceSerial: string, volume: number) {
+  return invoke<void>("set_device_volume", { deviceSerial, volume });
+}
+
 export function readDeviceNotifications(deviceSerial: string) {
   return invoke<SmsMessage[]>("read_device_notifications", { deviceSerial });
 }

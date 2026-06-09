@@ -519,6 +519,42 @@ pub fn get_recent_logs(state: State<'_, AppState>) -> Vec<String> {
     crate::logging::read_recent_logs(&state.project_dir, 80)
 }
 
+#[tauri::command]
+pub async fn get_device_volume(
+    device_serial: String,
+    state: State<'_, AppState>,
+) -> AppResult<u32> {
+    let config = state.config.lock().clone();
+    run_blocking(move || {
+        let mut cmd = std::process::Command::new(&config.runtime.adb_path);
+        #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(0x08000000); }
+        let output = cmd
+            .args(["-s", &device_serial, "shell", "media", "volume", "--show", "--stream", "3", "--get"])
+            .output()?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let vol = stdout.trim().parse::<u32>().unwrap_or(0);
+        Ok(vol)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_device_volume(
+    device_serial: String,
+    volume: u32,
+    state: State<'_, AppState>,
+) -> AppResult<()> {
+    let config = state.config.lock().clone();
+    run_blocking(move || {
+        let mut cmd = std::process::Command::new(&config.runtime.adb_path);
+        #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(0x08000000); }
+        cmd.args(["-s", &device_serial, "shell", "media", "volume", "--stream", "3", "--set", &volume.to_string()])
+            .output()?;
+        Ok(())
+    })
+    .await
+}
+
 async fn run_blocking<T, F>(task: F) -> AppResult<T>
 where
     T: Send + 'static,

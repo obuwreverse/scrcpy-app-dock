@@ -48,6 +48,8 @@ pub fn run() {
             commands::read_device_notifications,
             commands::get_recent_logs,
             commands::log_message,
+            commands::get_device_volume,
+            commands::set_device_volume,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
