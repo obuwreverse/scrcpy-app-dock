@@ -8,9 +8,7 @@ import {
   closeWindow,
   deleteLayout,
   getConfig,
-  getDeviceVolume,
   getRuntimeStatus,
-  setDeviceVolume,
   listDevices,
   listRunningWindows,
   listSmsMessages,
@@ -286,7 +284,6 @@ export default function App() {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [logLines, setLogLines] = useState<string[]>([]);
   const [logExpanded, setLogExpanded] = useState(false);
-  const [deviceVolume, setDeviceVolumeState] = useState(0);
   const logEndRef = useRef<HTMLDivElement>(null);
 
   function addLog(msg: string) {
@@ -327,13 +324,7 @@ export default function App() {
       setSmsMessages(messages);
       const connectedCount = deviceList.filter((d) => d.state === "connected").length;
       addLog(`设备检测: ${connectedCount} 台在线`);
-      // Sync device volume
-      const firstDevice = deviceList.find((d) => d.state === "connected");
-      if (firstDevice) {
-        try { setDeviceVolumeState(await getDeviceVolume(firstDevice.serial)); }
-        catch { /* ignore */ }
-      }
-      const firstConnected = firstDevice;
+      const firstConnected = deviceList.find((device) => device.state === "connected");
       if (!activeDeviceSerial && firstConnected) {
         setActiveDeviceSerial(firstConnected.serial);
       }
@@ -1089,33 +1080,6 @@ export default function App() {
                 </article>
               ))}
               {(config?.layouts ?? []).length === 0 && <p className="muted">保存窗口布局以便快速恢复</p>}
-            </div>
-          </section>
-
-          {/* Volume */}
-          <section className="panel">
-            <div className="panel-head">
-              <div className="panel-head-left">
-                <h3>音量</h3>
-              </div>
-              <span className="panel-badge">{deviceVolume}</span>
-            </div>
-            <div className="panel-body">
-              <input
-                type="range"
-                min={0}
-                max={15}
-                value={deviceVolume}
-                onChange={async (event) => {
-                  const v = Number(event.target.value);
-                  setDeviceVolumeState(v);
-                  if (activeDevice) {
-                    try { await setDeviceVolume(activeDevice.serial, v); }
-                    catch { /* ignore */ }
-                  }
-                }}
-                style={{ width: "100%" }}
-              />
             </div>
           </section>
         </aside>
