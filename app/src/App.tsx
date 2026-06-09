@@ -268,7 +268,6 @@ export default function App() {
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [adbPath, setAdbPath] = useState("");
   const [scrcpyPath, setScrcpyPath] = useState("");
-  const [aaptPath, setAaptPath] = useState("");
   const [devices, setDevices] = useState<DeviceInfo[]>([]);
   const [activeDeviceSerial, setActiveDeviceSerial] = useState<string | null>(null);
   const [apps, setApps] = useState<AppEntry[]>([]);
@@ -371,7 +370,6 @@ export default function App() {
       setConfig(nextConfig);
       setAdbPath(nextConfig.runtime.adbPath);
       setScrcpyPath(nextConfig.runtime.scrcpyPath);
-      setAaptPath(nextConfig.runtime.aaptPath);
       setApps(cachedAppsFromConfig(nextConfig));
       await handleRefresh(true);
     } catch (error) {
@@ -457,7 +455,6 @@ export default function App() {
         runtime: {
           adbPath: adbPath.trim(),
           scrcpyPath: scrcpyPath.trim(),
-          aaptPath: aaptPath.trim(),
         },
       });
       setConfig(nextConfig);
@@ -1174,13 +1171,7 @@ export default function App() {
                     <button className="btn-ghost btn-sm" type="button">浏览</button>
                   </span>
                 </label>
-                <label className="field">
-                  <span className="field-label">aapt</span>
-                  <span className="field-row">
-                    <input value={aaptPath} onChange={(event) => setAaptPath(event.target.value)} />
-                    <button className="btn-ghost btn-sm" type="button">浏览</button>
-                  </span>
-                </label>
+
               </div>
 
               <div className="settings-sect">
@@ -1245,7 +1236,6 @@ export default function App() {
                 <div className="runtime-badges">
                   <span className={`rbadge ${runtime?.adb.available ? "ok" : ""}`}>ADB {runtime?.adb.available ? "OK" : "NO"}</span>
                   <span className={`rbadge ${runtime?.scrcpy.available ? "ok" : ""}`}>scrcpy {runtime?.scrcpy.available ? "OK" : "NO"}</span>
-                  <span className={`rbadge ${aaptPath.trim() ? "ok" : ""}`}>aapt {aaptPath.trim() ? "OK" : "NO"}</span>
                 </div>
               </div>
 

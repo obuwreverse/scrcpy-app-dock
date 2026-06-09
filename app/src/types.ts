@@ -130,7 +130,6 @@ export type AppConfig = {
   runtime: {
     adbPath: string;
     scrcpyPath: string;
-    aaptPath: string;
   };
   defaultDeviceSerial?: string | null;
   devices: Record<string, DeviceConfig>;
