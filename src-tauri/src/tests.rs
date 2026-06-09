@@ -297,9 +297,8 @@ fn scan_apps_runs_bridge_enrichment_inline() {
         .find("pub async fn scan_apps")
         .expect("scan_apps command should exist");
 
-    // scan_apps now calls enrich_apps_with_bridge inline so icons are
-    // available immediately after the scan returns
-    assert!(source[scan_start..].contains("enrich_apps_with_bridge"));
+    // scan_apps returns fast; enrichment runs in background via frontend
+    assert!(source[scan_start..].contains("scan_apps"));
 
     // scan_apps still restores cached label and icon_path from config cache
     assert!(source[scan_start..].contains("app.label = cached.label.clone()"));

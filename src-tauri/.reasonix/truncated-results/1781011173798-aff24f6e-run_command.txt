@@ -1,0 +1,622 @@
+$ powershell -Command "$config = Get-Content 'C:\Users\obuw\AppData\Roaming\local.scrcpy-app-dock\app-dock.json' -Raw | ConvertFrom-Json; $changed = $false; foreach($dev in $config.devices.PSObject.Properties) { foreach($key in $dev.Value.apps.PSObject.Properties) { if($key.Value.iconCachePath) { $key.Value.iconCachePath = $null; $changed = $true } } }; if($changed) { $config | ConvertTo-Json -Depth 10 | Set-Content 'C:\Users\obuw\AppData\Roaming\local.scrcpy-app-dock\app-dock.json' -Encoding UTF8; Write-Host 'cleared stale icon paths' } else { Write-Host 'no stale paths' }" 2>&1
+[exit 0]
+ConvertFrom-Json : 传入的对象无效，应为“:”或“}”。 (4394): {
+  "runtime": {
+    "adbPath": "D:\\tool\\scrcpy-win64-v4.0\\adb.exe",
+    "scrcpyPath": "D:\\tool\\scrcpy-win64-v4.0\\scrcpy.exe",
+    "aaptPath": "C:\\Users\\obuw\\AppData\\Local\\Android\\Sdk\\build-tools\\35.0.0\\aapt.exe"
+  },
+  "defaultDeviceSerial": null,
+  "devices": {
+    "481QFFFF22WHX": {
+      "displayName": "481QFFFF22WHX",
+      "apps": {
+        "ai.x.grok/ai.x.grok.main.GrokActivity": {
+          "label": "Grok",
+          "alias": null,
+          "packageName": "ai.x.grok",
+          "activityName": "ai.x.grok.main.GrokActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\ai.x.grok\\online-i
+con-bridge-7f128ef0-f9c8-4395-9dfc-0d8d10d0e1e4.png",
+          "lastLaunchProfile": null
+        },
+        "cn.gov.tax.its/cn.gov.tax.its.MainActivity": {
+          "label": "涓汉鎵€寰楃◣",
+          "alias": null,
+          "packageName": "cn.gov.tax.its",
+          "activityName": "cn.gov.tax.its.MainActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\cn.gov.tax.its\\onl
+ine-icon-bridge-aeba5e86-31cf-4bf0-adeb-5aaab1ca6266.png",
+          "lastLaunchProfile": null
+        },
+        "com.DeliMiniChe.carapp/com.unity3d.player.UnityPlayerActivity": {
+          "label": "RCCar",
+          "alias": null,
+          "packageName": "com.DeliMiniChe.carapp",
+          "activityName": "com.unity3d.player.UnityPlayerActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.DeliMiniChe.car
+app\\online-icon-bridge-1641bd61-6f47-4697-a89f-f5d83705bfc2.png",
+          "lastLaunchProfile": null
+        },
+        "com.MobileTicket/com.MobileTicket.ui.activity.WelcomeGuideActivity": {
+          "label": "閾佽矾12306",
+          "alias": null,
+          "packageName": "com.MobileTicket",
+          "activityName": "com.MobileTicket.ui.activity.WelcomeGuideActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.MobileTicket\\o
+nline-icon-bridge-a3a6f777-287f-42c3-bc83-21bece661071.png",
+          "lastLaunchProfile": null
+        },
+        "com.air.airlook/com.wifiview.activity.SplashActivity": {
+          "label": "AIR-Look",
+          "alias": null,
+          "packageName": "com.air.airlook",
+          "activityName": "com.wifiview.activity.SplashActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.air.airlook\\on
+line-icon-bridge-e2888966-f228-4d01-ba71-c0ffc482b815.png",
+          "lastLaunchProfile": null
+        },
+        "com.alibaba.android.rimet/com.alibaba.android.rimet.biz.LaunchHomeActivity": {
+          "label": "閽夐拤",
+          "alias": null,
+          "packageName": "com.alibaba.android.rimet",
+          "activityName": "com.alibaba.android.rimet.biz.LaunchHomeActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.alibaba.android
+.rimet\\online-icon-bridge-3bb3e087-6a58-4bab-a4fd-8351bc71ad5f.png",
+          "lastLaunchProfile": null
+        },
+        "com.aliyun.tongyi/com.ucpro.MainActivity": {
+          "label": "鍗冮棶",
+          "alias": null,
+          "packageName": "com.aliyun.tongyi",
+          "activityName": "com.ucpro.MainActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.aliyun.tongyi\\
+online-icon-bridge-4f2b170d-c050-444c-93ee-e64efb086680.png",
+          "lastLaunchProfile": null
+        },
+        "com.android.alarmclock/com.meizu.flyme.alarmclock.DeskClock": {
+          "label": "鏃堕挓",
+          "alias": null,
+          "packageName": "com.android.alarmclock",
+          "activityName": "com.meizu.flyme.alarmclock.DeskClock",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.android.alarmcl
+ock\\online-icon-bridge-decf82a3-4184-4a02-a31b-948475c3fb03.png",
+          "lastLaunchProfile": null
+        },
+        "com.android.browser/com.android.browser.BrowserLaunchActivity": {
+          "label": "娴忚鍣?,
+          "alias": null,
+          "packageName": "com.android.browser",
+          "activityName": "com.android.browser.BrowserLaunchActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.android.browser
+\\online-icon-bridge-566557de-6a0f-4814-9f2f-7688e06693b1.png",
+          "lastLaunchProfile": null
+        },
+        "com.android.calendar/com.meizu.flyme.calendar.module.main.AllInOneActivity": {
+          "label": "鏃ュ巻",
+          "alias": null,
+          "packageName": "com.android.calendar",
+          "activityName": "com.meizu.flyme.calendar.module.main.AllInOneActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.android.calenda
+r\\online-icon-bridge-52962680-723c-4e8b-8fc5-4a627ceb21e1.png",
+          "lastLaunchProfile": null
+        },
+        "com.android.chrome/com.google.android.apps.chrome.Main": {
+          "label": "Chrome",
+          "alias": null,
+          "packageName": "com.android.chrome",
+          "activityName": "com.google.android.apps.chrome.Main",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.android.chrome\
+\online-icon-bridge-e00426a0-c970-45f1-9c64-d2de74b2f77f.png",
+          "lastLaunchProfile": null
+        },
+        "com.android.dialer/com.android.dialer.DialtactsActivity": {
+          "label": "鐢佃瘽",
+          "alias": null,
+          "packageName": "com.android.dialer",
+          "activityName": "com.android.dialer.DialtactsActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.android.dialer\
+\online-icon-bridge-a11c03d2-ab7c-4be4-a6dc-c786e62ad35b.png",
+          "lastLaunchProfile": null
+        },
+        "com.android.mms/com.android.mms.ui.ConversationList": {
+          "label": "淇℃伅",
+          "alias": null,
+          "packageName": "com.android.mms",
+          "activityName": "com.android.mms.ui.ConversationList",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.android.mms\\on
+line-icon-bridge-096ed622-df99-459c-9aa4-8e7bb90781f1.png",
+          "lastLaunchProfile": null
+        },
+        "com.android.settings/com.android.settings.Settings": {
+          "label": "璁剧疆",
+          "alias": null,
+          "packageName": "com.android.settings",
+          "activityName": "com.android.settings.Settings",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.android.setting
+s\\online-icon-bridge-e70c640a-3180-44fb-81e1-df433f7d4247.png",
+          "lastLaunchProfile": null
+        },
+        "com.android.soundrecorder/com.android.soundrecorder.feature.main.MzRecorderActivity": {
+          "label": "褰曢煶鏈?,
+          "alias": null,
+          "packageName": "com.android.soundrecorder",
+          "activityName": "com.android.soundrecorder.feature.main.MzRecorderActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.android.soundre
+corder\\online-icon-bridge-95d9fada-14f4-4a05-8b3b-e9f954f1ba19.png",
+          "lastLaunchProfile": null
+        },
+        "com.android.vending/com.android.vending.AssetBrowserActivity": {
+          "label": "Google Play 鍟嗗簵",
+          "alias": null,
+          "packageName": "com.android.vending",
+          "activityName": "com.android.vending.AssetBrowserActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.android.vending
+\\online-icon-bridge-0c5a0009-3fc5-4cd0-9a02-51f97d4d8cb1.png",
+          "lastLaunchProfile": null
+        },
+        "com.autonavi.minimap/com.autonavi.map.activity.SplashActivity": {
+          "label": "楂樺痉鍦板浘",
+          "alias": null,
+          "packageName": "com.autonavi.minimap",
+          "activityName": "com.autonavi.map.activity.SplashActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.autonavi.minima
+p\\online-icon-bridge-a4257b4a-f642-44c9-9adf-337659dfeef1.png",
+          "lastLaunchProfile": null
+        },
+        "com.blackbees.xlife/com.blackbees.xlife.activity.SplashActivity": {
+          "label": "Xlife",
+          "alias": null,
+          "packageName": "com.blackbees.xlife",
+          "activityName": "com.blackbees.xlife.activity.SplashActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.blackbees.xlife
+\\online-icon-bridge-4bef8c2c-02f7-4db9-baa7-e7470f48d6b0.png",
+          "lastLaunchProfile": null
+        },
+        "com.catchingnow.np/com.catchingnow.np.E$W": {
+          "label": "閫氱煡婊ょ洅",
+          "alias": null,
+          "packageName": "com.catchingnow.np",
+          "activityName": "com.catchingnow.np.E$W",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.catchingnow.np\
+\online-icon-bridge-8846dc62-5f03-4d93-abc4-f198760432bc.png",
+          "lastLaunchProfile": null
+        },
+        "com.chinamworld.bocmbci/com.boc.bocsoft.mobile.bocmobile.buss.system.splash.SplashActivity": {
+          "label": "涓浗閾惰",
+          "alias": null,
+          "packageName": "com.chinamworld.bocmbci",
+          "activityName": "com.boc.bocsoft.mobile.bocmobile.buss.system.splash.SplashActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.chinamworld.boc
+mbci\\online-icon-bridge-fd9b4d51-0f57-407e-a7b7-53beec7db086.png",
+          "lastLaunchProfile": null
+        },
+        "com.chinamworld.main/com.ccb.start.MainActivity": {
+          "label": "涓浗寤鸿閾惰",
+          "alias": null,
+          "packageName": "com.chinamworld.main",
+          "activityName": "com.ccb.start.MainActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.chinamworld.mai
+n\\online-icon-bridge-a75bb9c1-9020-4b9e-93fe-8fed3dc77e1c.png",
+          "lastLaunchProfile": null
+        },
+        "com.deepseek.chat/com.deepseek.chat.MainActivity": {
+          "label": "DeepSeek",
+          "alias": null,
+          "packageName": "com.deepseek.chat",
+          "activityName": "com.deepseek.chat.MainActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.deepseek.chat\\
+online-icon-bridge-1edc23c1-9f04-43d6-ad15-5ef00ef08cf5.png",
+          "lastLaunchProfile": null
+        },
+        "com.dragon.read/com.dragon.read.pages.splash.SplashActivity": {
+          "label": "鐣寗鍏嶈垂灏忚",
+          "alias": null,
+          "packageName": "com.dragon.read",
+          "activityName": "com.dragon.read.pages.splash.SplashActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.dragon.read\\on
+line-icon-bridge-0fff2582-29ec-4000-9245-8a208145c6b3.png",
+          "lastLaunchProfile": null
+        },
+        "com.easybrain.nonogram/com.easybrain.nonogram.SplashActivity": {
+          "label": "Nonogram.com",
+          "alias": null,
+          "packageName": "com.easybrain.nonogram",
+          "activityName": "com.easybrain.nonogram.SplashActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.easybrain.nonog
+ram\\online-icon-bridge-b509236b-98dd-4015-bf81-bcbde61af8e8.png",
+          "lastLaunchProfile": null
+        },
+        "com.eg.android.AlipayGphone/com.eg.android.AlipayGphone.AlipayLogin": {
+          "label": "鏀粯瀹?,
+          "alias": null,
+          "packageName": "com.eg.android.AlipayGphone",
+          "activityName": "com.eg.android.AlipayGphone.AlipayLogin",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.eg.android.Alip
+ayGphone\\online-icon-bridge-4956a4f4-c76f-462e-89b9-4c9869baa9ef.png",
+          "lastLaunchProfile": null
+        },
+        "com.fct.tiny/com.example.tiny_computer.MainActivity": {
+          "label": "灏忓皬鐢佃剳",
+          "alias": null,
+          "packageName": "com.fct.tiny",
+          "activityName": "com.example.tiny_computer.MainActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.fct.tiny\\onlin
+e-icon-bridge-b465e1a4-66e8-4097-b179-63b9f0dae81c.png",
+          "lastLaunchProfile": null
+        },
+        "com.flyme.scanner/com.flyme.scanner.SplashScanActivity": {
+          "label": "鎵竴鎵?,
+          "alias": null,
+          "packageName": "com.flyme.scanner",
+          "activityName": "com.flyme.scanner.SplashScanActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.flyme.scanner\\
+online-icon-bridge-afdd5699-4403-4dff-b760-dd014edd9b6d.png",
+          "lastLaunchProfile": null
+        },
+        "com.flyme.sceneengine/com.flyme.sceneengine.assistant.ui.activity.AssistantActivity": {
+          "label": "鍦烘櫙鍔╂墜",
+          "alias": null,
+          "packageName": "com.flyme.sceneengine",
+          "activityName": "com.flyme.sceneengine.assistant.ui.activity.AssistantActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.flyme.sceneengi
+ne\\online-icon-bridge-5286956b-451b-49b6-a5a0-1ff031e567bd.png",
+          "lastLaunchProfile": null
+        },
+        "com.github.metacubex.clash.meta/com.github.kr328.clash.MainActivityAlias": {
+          "label": "Clash Meta for Android",
+          "alias": null,
+          "packageName": "com.github.metacubex.clash.meta",
+          "activityName": "com.github.kr328.clash.MainActivityAlias",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.github.metacube
+x.clash.meta\\online-icon-bridge-b67c58a7-60c6-429d-9efc-30295318d049.png",
+          "lastLaunchProfile": null
+        },
+        "com.google.android.googlequicksearchbox/com.google.android.googlequicksearchbox.SearchActivity": {
+          "label": "Google",
+          "alias": null,
+          "packageName": "com.google.android.googlequicksearchbox",
+          "activityName": "com.google.android.googlequicksearchbox.SearchActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.google.android.
+googlequicksearchbox\\online-icon-bridge-179e268f-0c25-4c38-a3ce-6dcc25089003.png",
+          "lastLaunchProfile": null
+        },
+        "com.greenpoint.android.mc10086.activity/com.mc10086.cmcc.base.StartPageActivity": {
+          "label": "涓浗绉诲姩",
+          "alias": null,
+          "packageName": "com.greenpoint.android.mc10086.activity",
+          "activityName": "com.mc10086.cmcc.base.StartPageActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.greenpoint.andr
+oid.mc10086.activity\\online-icon-bridge-657c0aee-46f7-428d-9b16-c726e68789b8.png",
+          "lastLaunchProfile": null
+        },
+        "com.jingdong.app.mall/com.jingdong.app.mall.MainFrameActivity": {
+          "label": "浜笢",
+          "alias": null,
+          "packageName": "com.jingdong.app.mall",
+          "activityName": "com.jingdong.app.mall.MainFrameActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.jingdong.app.ma
+ll\\online-icon-bridge-fdd45d9a-88c1-44bd-aa1e-7349fc1defd6.png",
+          "lastLaunchProfile": null
+        },
+        "com.kmxs.reader/com.km.app.home.view.LoadingActivity": {
+          "label": "涓冪尗鍏嶈垂灏忚",
+          "alias": null,
+          "packageName": "com.kmxs.reader",
+          "activityName": "com.km.app.home.view.LoadingActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.kmxs.reader\\on
+line-icon-bridge-872893cd-ffee-4827-85af-926be600c5ef.png",
+          "lastLaunchProfile": null
+        },
+        "com.larus.nova/com.larus.home.impl.alias.AliasActivity1": {
+          "label": "璞嗗寘",
+          "alias": null,
+          "packageName": "com.larus.nova",
+          "activityName": "com.larus.home.impl.alias.AliasActivity1",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.larus.nova\\onl
+ine-icon-bridge-40e297ea-9e1f-4ec7-a8ee-c84b00873690.png",
+          "lastLaunchProfile": null
+        },
+        "com.max.xiaoheihe/com.max.xiaoheihe.SplashActivity": {
+          "label": "灏忛粦鐩?,
+          "alias": null,
+          "packageName": "com.max.xiaoheihe",
+          "activityName": "com.max.xiaoheihe.SplashActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.max.xiaoheihe\\
+online-icon-bridge-6abd28cc-2b80-4f96-bceb-ace661059b8b.png",
+          "lastLaunchProfile": null
+        },
+        "com.meizu.customizecenter/com.meizu.customizecenter.frame.activity.CustomizeCenterActivity": {
+          "label": "涓婚缇庡寲",
+          "alias": null,
+          "packageName": "com.meizu.customizecenter",
+          "activityName": "com.meizu.customizecenter.frame.activity.CustomizeCenterActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.meizu.customize
+center\\online-icon-bridge-c9955373-59d7-4beb-852e-513f3493b155.png",
+          "lastLaunchProfile": null
+        },
+        "com.meizu.filemanager/com.meizu.flyme.filemanager.activity.HomeActivity": {
+          "label": "鏂囦欢绠＄悊",
+          "alias": null,
+          "packageName": "com.meizu.filemanager",
+          "activityName": "com.meizu.flyme.filemanager.activity.HomeActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.meizu.filemanag
+er\\online-icon-bridge-3236f70b-048d-4880-b5c1-09fec5e4892b.png",
+          "lastLaunchProfile": null
+        },
+        "com.meizu.flyme.agentstore/com.meizu.flyme.agentstore.MainActivity": {
+          "label": "鏅鸿兘浣撳晢搴?,
+          "alias": null,
+          "packageName": "com.meizu.flyme.agentstore",
+          "activityName": "com.meizu.flyme.agentstore.MainActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.meizu.flyme.age
+ntstore\\online-icon-bridge-541dc200-642f-42d8-aaa8-4d744b3af991.png",
+          "lastLaunchProfile": null
+        },
+        "com.meizu.flyme.calculator/com.meizu.flyme.calculator.CalculatorActivity": {
+          "label": "璁＄畻鍣?,
+          "alias": null,
+          "packageName": "com.meizu.flyme.calculator",
+          "activityName": "com.meizu.flyme.calculator.CalculatorActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.meizu.flyme.cal
+culator\\online-icon-bridge-cf338723-63a9-444d-8468-bd3b615d3210.png",
+          "lastLaunchProfile": null
+        },
+        "com.meizu.flyme.find/com.meizu.flyme.find.ui.LoginActivity": {
+          "label": "鏌ユ壘",
+          "alias": null,
+          "packageName": "com.meizu.flyme.find",
+          "activityName": "com.meizu.flyme.find.ui.LoginActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.meizu.flyme.fin
+d\\online-icon-bridge-69de9fc7-4c3c-45cb-ba2a-b49f606300b1.png",
+          "lastLaunchProfile": null
+        },
+        "com.meizu.flyme.toolbox/com.meizu.flyme.toolbox.activity.ToolBoxActivity": {
+          "label": "宸ュ叿绠?,
+          "alias": null,
+          "packageName": "com.meizu.flyme.toolbox",
+          "activityName": "com.meizu.flyme.toolbox.activity.ToolBoxActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.meizu.flyme.too
+lbox\\online-icon-bridge-20a12fac-bbbc-4906-9991-80fde8cc0d2a.png",
+          "lastLaunchProfile": null
+        },
+        "com.meizu.flyme.weather/com.hy.weather.mz.modules.home.WeatherMainActivity": {
+          "label": "澶╂皵",
+          "alias": null,
+          "packageName": "com.meizu.flyme.weather",
+          "activityName": "com.hy.weather.mz.modules.home.WeatherMainActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.meizu.flyme.wea
+ther\\online-icon-bridge-208764ab-cef6-4304-ab13-90048570c459.png",
+          "lastLaunchProfile": null
+        },
+        "com.meizu.media.camera/com.meizu.media.camera.CameraLauncher": {
+          "label": "鐩告満",
+          "alias": null,
+          "packageName": "com.meizu.media.camera",
+          "activityName": "com.meizu.media.camera.CameraLauncher",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.meizu.media.cam
+era\\online-icon-bridge-32c69159-d504-498c-97a4-60d8990791e7.png",
+          "lastLaunchProfile": null
+        },
+        "com.meizu.media.gallery/com.meizu.media.gallery.GalleryActivity": {
+          "label": "鍥惧簱",
+          "alias": null,
+          "packageName": "com.meizu.media.gallery",
+          "activityName": "com.meizu.media.gallery.GalleryActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.meizu.media.gal
+lery\\online-icon-bridge-b5ff3ee1-7401-4ab6-9603-1de01ff460dd.png",
+          "lastLaunchProfile": null
+        },
+        "com.meizu.mstore/com.meizu.flyme.appcenter.activitys.AppMainActivity": {
+          "label": "搴旂敤鍟嗗簵",
+          "alias": null,
+          "packageName": "com.meizu.mstore",
+          "activityName": "com.meizu.flyme.appcenter.activitys.AppMainActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.meizu.mstore\\o
+nline-icon-bridge-8bcd952a-e200-4785-91ae-39494b12450f.png",
+          "lastLaunchProfile": null
+        },
+        "com.meizu.mznfcpay/com.meizu.mznfcpay.homepage.HomeActivity": {
+          "label": "Flyme Pay",
+          "alias": null,
+          "packageName": "com.meizu.mznfcpay",
+          "activityName": "com.meizu.mznfcpay.homepage.HomeActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.meizu.mznfcpay\
+\online-icon-bridge-ad1381fc-f723-4574-8921-2e91547e835e.png",
+          "lastLaunchProfile": null
+        },
+        "com.meizu.net.pedometer/com.meizu.net.pedometer.ui.PedometerMainActivitys": {
+          "label": "璁℃鍣?,
+          "alias": null,
+          "packageName": "com.meizu.net.pedometer",
+          "activityName": "com.meizu.net.pedometer.ui.PedometerMainActivitys",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.meizu.net.pedom
+eter\\online-icon-bridge-3439cf9d-840e-4044-a2e3-8b640093e6f6.png",
+          "lastLaunchProfile": null
+        },
+        "com.meizu.notepaper/com.meizu.flyme.notepaper.app.NotePaperActivity": {
+          "label": "绗旇",
+          "alias": null,
+          "packageName": "com.meizu.notepaper",
+          "activityName": "com.meizu.flyme.notepaper.app.NotePaperActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.meizu.notepaper
+\\online-icon-bridge-1e8d8e08-918b-44ef-8519-aabdbef907e5.png",
+          "lastLaunchProfile": null
+        },
+        "com.meizu.smarthome/com.meizu.smarthome.MainActivity": {
+          "label": "lipro 鏅哄",
+          "alias": null,
+          "packageName": "com.meizu.smarthome",
+          "activityName": "com.meizu.smarthome.MainActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.meizu.smarthome
+\\online-icon-bridge-406e49f3-fd62-4030-8709-75575a4bd616.png",
+          "lastLaunchProfile": null
+        },
+        "com.meizu.voiceassistant/com.meizu.voiceassistant.RouterActivity": {
+          "label": "Aicy 鍔╂墜",
+          "alias": null,
+          "packageName": "com.meizu.voiceassistant",
+          "activityName": "com.meizu.voiceassistant.RouterActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.meizu.voiceassi
+stant\\online-icon-bridge-9e3a8574-d007-4cd4-96b7-49c9f1ce5fb6.png",
+          "lastLaunchProfile": null
+        },
+        "com.microsoft.appmanager/com.microsoft.appmanager.StartUpCoreActivity": {
+          "label": "杩炴帴鑷?Windows",
+          "alias": null,
+          "packageName": "com.microsoft.appmanager",
+          "activityName": "com.microsoft.appmanager.StartUpCoreActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.microsoft.appma
+nager\\online-icon-bridge-fe304375-2ca4-4eff-ad63-2846106d9512.png",
+          "lastLaunchProfile": null
+        },
+        "com.openai.chatgpt/com.openai.chatgpt.MainActivity": {
+          "label": "ChatGPT",
+          "alias": null,
+          "packageName": "com.openai.chatgpt",
+          "activityName": "com.openai.chatgpt.MainActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.openai.chatgpt\
+\online-icon-bridge-3108ff21-54d9-41a4-91d6-a17e7e60f31b.png",
+          "lastLaunchProfile": null
+        },
+        "com.oray.sunlogin/com.oray.sunlogin.application.Main": {
+          "label": "鍚戞棩钁佃繙绋嬫帶鍒?,
+          "alias": null,
+          "packageName": "com.oray.sunlogin",
+          "activityName": "com.oray.sunlogin.application.Main",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.oray.sunlogin\\
+online-icon-bridge-717dbae1-8261-4078-9d82-94f8a5351957.png",
+          "lastLaunchProfile": null
+        },
+        "com.phoenix.read/com.dragon.read.pages.splash.SplashActivity": {
+          "label": "绾㈡灉鍏嶈垂鐭墽",
+          "alias": null,
+          "packageName": "com.phoenix.read",
+          "activityName": "com.dragon.read.pages.splash.SplashActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.phoenix.read\\o
+nline-icon-bridge-a17cae15-0f53-476e-9a93-78b45743395a.png",
+          "lastLaunchProfile": null
+        },
+        "com.quark.browser/com.ucpro.MainActivity": {
+          "label": "澶稿厠",
+          "alias": null,
+          "packageName": "com.quark.browser",
+          "activityName": "com.ucpro.MainActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.quark.browser\\
+online-icon-bridge-f1615d00-66cd-44cc-b96f-0e051160b34a.png",
+          "lastLaunchProfile": null
+        },
+        "com.rezvorck.tiktokplugin/com.rezvorck.tiktokplugin.MainActivity": {
+          "label": "TikTok Plugin",
+          "alias": null,
+          "packageName": "com.rezvorck.tiktokplugin",
+          "activityName": "com.rezvorck.tiktokplugin.MainActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.rezvorck.tiktok
+plugin\\online-icon-bridge-21edc29e-ab4f-4614-81f7-e32ed39e5191.png",
+          "lastLaunchProfile": null
+        },
+        "com.sankuai.meituan.takeoutnew/com.sankuai.meituan.takeoutnew.ui.page.boot.WelcomeActivity": {
+          "label": "缇庡洟澶栧崠",
+          "alias": null,
+          "packageName": "com.sankuai.meituan.takeoutnew",
+          "activityName": "com.sankuai.meituan.takeoutnew.ui.page.boot.WelcomeActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.sankuai.meituan
+.takeoutnew\\online-icon-bridge-e61d38a1-4b48-4dbb-9ae3-6406f722b291.png",
+          "lastLaunchProfile": null
+        },
+        "com.sgcc.wsgw.cn/com.sgcc.wsgw.cn.SplashActivity": {
+          "label": "缃戜笂鍥界綉",
+          "alias": null,
+          "packageName": "com.sgcc.wsgw.cn",
+          "activityName": "com.sgcc.wsgw.cn.SplashActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.sgcc.wsgw.cn\\o
+nline-icon-bridge-4f3f2ec6-0e8b-4c3c-99c1-68386fb15f67.png",
+          "lastLaunchProfile": null
+        },
+        "com.sina.weibo/com.sina.weibo.SplashActivity": {
+          "label": "寰崥",
+          "alias": null,
+          "packageName": "com.sina.weibo",
+          "activityName": "com.sina.weibo.SplashActivity",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.sina.weibo\\onl
+ine-icon-bridge-0ed444d7-eda9-447a-8bd2-299ad6205509.png",
+          "lastLaunchProfile": null
+        },
+        "com.sinovatech.unicom.ui/com.sinovatech.unicom.basic.ui.activity.WelcomeClient": {
+          "label": "涓浗鑱旈€?,
+          "alias": null,
+          "packageName": "com.sinovatech.unicom.ui",
+          "activityName": "com.sinovatech.unicom.basic.ui.activity.WelcomeClient",
+          "favorite": false,
+          "iconCachePath": "C:\\Users\\obuw\\AppData\\Roaming\\local.scrcpy-app-dock\\app-metadata\\com.sinovatech.unic
+om.ui\\online-icon-bridge-e756028a-cd75-4af7-82e4-450b7603bc2d.png",
+          "lastLaunchProfile": null
+        },
+        "com.ss.android.ugc.aweme/com.ss.android.ugc.aweme.splash.SplashActivity": {
+          "label": "鎶栭煶",
+          "alias": null,
+          "packageName": "com.ss.android.ugc.aweme",
+          "activityName": "com.ss.android.ugc.aweme.splash.SplashActivity",
+          "favorite": false,
+       
+
+[… truncated 10525 chars …]

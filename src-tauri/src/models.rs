@@ -66,6 +66,8 @@ pub struct LaunchProfile {
     pub input: InputDefaults,
     pub audio: AudioDefaults,
     pub show_system_decorations: bool,
+    pub max_fps: Option<u32>,
+    pub video_codec: Option<String>,
     pub extra_scrcpy_args: Vec<String>,
 }
 
@@ -77,6 +79,8 @@ impl Default for LaunchProfile {
             input: InputDefaults::default(),
             audio: AudioDefaults::default(),
             show_system_decorations: true,
+            max_fps: None,
+            video_codec: None,
             extra_scrcpy_args: Vec::new(),
         }
     }

@@ -44,6 +44,8 @@ export type LaunchProfile = {
     enabled: boolean;
   };
   showSystemDecorations: boolean;
+  maxFps?: number | null;
+  videoCodec?: string | null;
   extraScrcpyArgs: string[];
 };
 

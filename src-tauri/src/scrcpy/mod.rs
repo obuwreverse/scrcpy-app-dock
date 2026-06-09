@@ -88,6 +88,18 @@ impl ScrcpyAdapter {
             args.push("--no-vd-system-decorations".to_string());
         }
 
+        if let Some(fps) = request.profile.max_fps {
+            args.push("--max-fps".to_string());
+            args.push(fps.to_string());
+        }
+
+        if let Some(ref codec) = request.profile.video_codec {
+            if !codec.is_empty() {
+                args.push("--video-codec".to_string());
+                args.push(codec.clone());
+            }
+        }
+
         if request.profile.input.mode == InputMode::Disabled {
             args.push("--no-control".to_string());
         }

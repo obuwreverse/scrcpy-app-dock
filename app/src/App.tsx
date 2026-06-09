@@ -39,7 +39,9 @@ const fallbackProfile = {
   input: { mode: "default" as const, extraArgs: [] },
   audio: { enabled: true },
   showSystemDecorations: true,
-  extraScrcpyArgs: [],
+  maxFps: null as number | null,
+  videoCodec: null as string | null,
+  extraScrcpyArgs: [] as string[],
 };
 
 type WorkArea = {
@@ -1216,8 +1218,26 @@ export default function App() {
                   <small>显示窗口系统装饰</small>
                 </label>
                 <label className="sfield">
+                  <span className="field-label">帧率限制</span>
+                  <select value={config?.defaults.maxFps ?? ""} onChange={(event) => updateDefaultProfile({ maxFps: event.target.value ? Number(event.target.value) : null })}>
+                    <option value="">无限制</option>
+                    <option value="30">30</option>
+                    <option value="24">24</option>
+                    <option value="15">15</option>
+                    <option value="10">10</option>
+                  </select>
+                </label>
+                <label className="sfield">
+                  <span className="field-label">视频编码器</span>
+                  <select value={config?.defaults.videoCodec ?? ""} onChange={(event) => updateDefaultProfile({ videoCodec: event.target.value || null })}>
+                    <option value="">默认 (H.264)</option>
+                    <option value="h265">H.265 / HEVC</option>
+                    <option value="av1">AV1</option>
+                  </select>
+                </label>
+                <label className="sfield">
                   <span className="field-label">额外 scrcpy 参数</span>
-                  <input value={(config?.defaults.extraScrcpyArgs ?? []).join(" ")} onChange={(event) => updateDefaultProfile({ extraScrcpyArgs: event.target.value.split(/\s+/).filter(Boolean) })} />
+                  <textarea value={(config?.defaults.extraScrcpyArgs ?? []).join(" ")} onChange={(event) => updateDefaultProfile({ extraScrcpyArgs: event.target.value.split(/\s+/).filter(Boolean) })} rows={2} />
                 </label>
               </div>
 
