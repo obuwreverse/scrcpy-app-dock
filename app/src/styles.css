@@ -163,3 +163,4 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus{border-color:va
 .status-log-line{padding:2px 0;color:var(--text-secondary);border-bottom:1px solid var(--border-light);line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .status-log-line:last-child{border-bottom:0}
 .status-log-empty{color:var(--text-muted);padding:8px 0}
+.battery-badge{display:inline-flex;align-items:center;gap:2px;padding:4px 8px;border-radius:var(--radius);font-size:13px;font-weight:600;color:var(--text-secondary);white-space:nowrap}

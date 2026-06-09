@@ -196,6 +196,13 @@ pub enum RunningWindowState {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct BatteryInfo {
+    pub level: u32,
+    pub charging: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct SmsMessage {
     pub id: String,
     pub device_serial: String,

@@ -7,6 +7,7 @@ import {
   closeAllWindows,
   closeWindow,
   deleteLayout,
+  getBatteryInfo,
   getConfig,
   getRuntimeStatus,
   listDevices,
@@ -276,6 +277,7 @@ export default function App() {
   const [smsMessages, setSmsMessages] = useState<SmsMessage[]>([]);
   const [query, setQuery] = useState("");
   const [layoutName, setLayoutName] = useState("常用布局");
+  const [battery, setBattery] = useState<{ level: number; charging: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [enrichState, setEnrichState] = useState<{ done: number; total: number } | null>(null);
@@ -325,6 +327,10 @@ export default function App() {
       const connectedCount = deviceList.filter((d) => d.state === "connected").length;
       addLog(`设备检测: ${connectedCount} 台在线`);
       const firstConnected = deviceList.find((device) => device.state === "connected");
+      if (firstConnected) {
+        try { setBattery(await getBatteryInfo(firstConnected.serial)); }
+        catch { /* ignore */ }
+      }
       if (!activeDeviceSerial && firstConnected) {
         setActiveDeviceSerial(firstConnected.serial);
       }
@@ -858,6 +864,13 @@ export default function App() {
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M5 3l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
           </span>
         </button>
+
+        {battery && (
+          <span className="battery-badge" title={`${battery.level}%${battery.charging ? " 充电中" : ""}`}>
+            {battery.charging ? "⚡" : battery.level <= 20 ? "🪫" : battery.level <= 50 ? "🔋" : "🔋"}
+            {battery.level}%
+          </span>
+        )}
 
         <div className="header-stats">
           {activeDevice?.display && (

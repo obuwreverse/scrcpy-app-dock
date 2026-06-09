@@ -82,6 +82,10 @@ export function logMessage(message: string) {
   return invoke<void>("log_message", { message });
 }
 
+export function getBatteryInfo(deviceSerial: string) {
+  return invoke<{ level: number; charging: boolean } | null>("get_battery_info", { deviceSerial });
+}
+
 export function readDeviceNotifications(deviceSerial: string) {
   return invoke<SmsMessage[]>("read_device_notifications", { deviceSerial });
 }

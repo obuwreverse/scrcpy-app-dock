@@ -3,7 +3,7 @@ use crate::config::{CachedAppConfig, DeviceConfig, LayoutConfig, LayoutItemConfi
 use crate::error::{AppError, AppResult};
 use crate::logging::append_log;
 use crate::models::{
-    AppEntry, DeviceInfo, LaunchRequest, RunningWindow, RuntimeCheck, RuntimeStatus, SmsMessage,
+    AppEntry, BatteryInfo, DeviceInfo, LaunchRequest, RunningWindow, RuntimeCheck, RuntimeStatus, SmsMessage,
 };
 use crate::scrcpy::ScrcpyAdapter;
 use crate::state::AppState;
@@ -517,6 +517,33 @@ pub fn log_message(message: String, state: State<'_, AppState>) {
 #[tauri::command]
 pub fn get_recent_logs(state: State<'_, AppState>) -> Vec<String> {
     crate::logging::read_recent_logs(&state.project_dir, 80)
+}
+
+#[tauri::command]
+pub async fn get_battery_info(
+    device_serial: String,
+    state: State<'_, AppState>,
+) -> AppResult<Option<BatteryInfo>> {
+    let config = state.config.lock().clone();
+    run_blocking(move || {
+        let mut cmd = std::process::Command::new(&config.runtime.adb_path);
+        #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(0x08000000); }
+        let output = cmd
+            .args(["-s", &device_serial, "shell", "dumpsys", "battery"])
+            .output()?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let level = stdout.lines()
+            .find(|l| l.trim().starts_with("level:"))
+            .and_then(|l| l.split(':').nth(1))
+            .and_then(|s| s.trim().parse::<u32>().ok());
+        let charging = stdout.lines()
+            .find(|l| l.trim().starts_with("status:"))
+            .and_then(|l| l.split(':').nth(1))
+            .map(|s| s.trim() != "3") // 3 = discharging
+            .unwrap_or(false);
+        Ok(level.map(|level| BatteryInfo { level, charging }))
+    })
+    .await
 }
 
 async fn run_blocking<T, F>(task: F) -> AppResult<T>
