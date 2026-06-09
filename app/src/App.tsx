@@ -8,7 +8,6 @@ import {
   closeWindow,
   deleteLayout,
   getConfig,
-  getRecentLogs,
   getRuntimeStatus,
   listDevices,
   listRunningWindows,
@@ -295,8 +294,6 @@ export default function App() {
       return next.length > 80 ? next.slice(-80) : next;
     });
     setTimeout(() => logEndRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
-    // Also persist to backend log file
-    import("./api").then((api) => api.logMessage(msg).catch(() => {}));
   }
 
   function showToast(text: string) {
@@ -326,6 +323,8 @@ export default function App() {
       setRunning(windows);
       setApps((current) => applyRunningProfiles(current, windows));
       setSmsMessages(messages);
+      const connectedCount = deviceList.filter((d) => d.state === "connected").length;
+      addLog(`设备检测: ${connectedCount} 台在线`);
       const firstConnected = deviceList.find((device) => device.state === "connected");
       if (!activeDeviceSerial && firstConnected) {
         setActiveDeviceSerial(firstConnected.serial);
@@ -643,6 +642,7 @@ export default function App() {
         const rest = current.filter((item) => item.id !== window.id);
         return [...rest, window];
       });
+      addLog(`已启动: ${displayName(app)}`);
     } catch (error) {
       showToast(String(error));
     } finally {
@@ -789,17 +789,6 @@ export default function App() {
     }, 1500);
     return () => window.clearInterval(timer);
   }, [activeDeviceSerial]);
-
-  // Poll backend logs every 2 seconds
-  useEffect(() => {
-    const timer = window.setInterval(async () => {
-      try {
-        const lines = await getRecentLogs();
-        setLogLines(lines);
-      } catch { /* best-effort */ }
-    }, 2000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     if (!autoReadNotifications) return;
