@@ -797,8 +797,6 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, []);
 
-
-
   const deviceMap = useMemo(
     () => Object.fromEntries(devices.map((device) => [device.serial, device])),
     [devices],
@@ -807,6 +805,17 @@ export default function App() {
     devices.find((device) => device.serial === activeDeviceSerial) ??
     devices.find((device) => device.state === "connected") ??
     devices[0];
+
+  // Poll battery every 30 seconds
+  useEffect(() => {
+    const serial = activeDevice?.serial;
+    if (!serial) return;
+    const timer = window.setInterval(async () => {
+      try { setBattery(await getBatteryInfo(serial)); }
+      catch { /* ignore */ }
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [activeDevice?.serial]);
 
   const activeApps = useMemo(() => {
     if (!activeDevice) return [];
