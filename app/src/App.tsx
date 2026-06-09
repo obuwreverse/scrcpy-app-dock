@@ -216,8 +216,8 @@ function hasCompleteWindow(profile: LaunchProfile | null | undefined): profile i
 }
 
 async function profileForDevice(app: AppEntry, device: DeviceInfo, fallback: AppConfig["defaults"]) {
-  const savedProfile = app.lastLaunchProfile;
-  const base = savedProfile ?? app.launchDefaults ?? fallback;
+  const savedProfile = app.lastLaunchProfile ?? app.launchDefaults;
+  const base = savedProfile ?? fallback;
   if (!device.display) return base;
   const fittedWindow = hasCompleteWindow(savedProfile)
     ? savedProfile.window
