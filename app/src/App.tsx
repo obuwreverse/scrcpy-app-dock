@@ -234,6 +234,8 @@ async function profileForDevice(app: AppEntry, device: DeviceInfo, fallback: App
       ...base.window,
       ...fittedWindow,
     },
+    maxFps: base.maxFps ?? fallback.maxFps,
+    videoCodec: base.videoCodec ?? fallback.videoCodec,
   };
 }
 

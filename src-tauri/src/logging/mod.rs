@@ -11,7 +11,7 @@ pub fn append_log(project_dir: &Path, message: &str) {
 
     let path = log_dir.join("app.log");
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
-        let _ = writeln!(file, "{} {}", Utc::now().to_rfc3339(), message);
+        let _ = writeln!(file, "{} {}", Utc::now().format("%Y-%m-%d %H:%M:%S"), message);
     }
 }
 
