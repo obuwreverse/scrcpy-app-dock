@@ -306,6 +306,7 @@ export default function App() {
   const [appContextMenu, setAppContextMenu] = useState<AppContextMenu | null>(null);
   const [showDeviceSwitcher, setShowDeviceSwitcher] = useState(false);
   const notificationPollInFlight = useRef(false);
+  const autoScanDeviceRef = useRef<string | null>(null);
 
   async function handleRefresh(scanAppsNow = true) {
     setBusy(true);
@@ -757,15 +758,32 @@ export default function App() {
   useEffect(() => {
     const timer = window.setInterval(async () => {
       try {
-        const windows = await listRunningWindows();
+        const [windows, deviceList] = await Promise.all([
+          listRunningWindows(),
+          listDevices(),
+        ]);
         setRunning(windows);
         setApps((current) => applyRunningProfiles(current, windows));
+        setDevices(deviceList);
+
+        // Auto-scan when a new device becomes connected
+        const newConnected = deviceList.find(
+          (d) => d.state === "connected" && d.serial !== autoScanDeviceRef.current,
+        );
+        if (newConnected) {
+          autoScanDeviceRef.current = newConnected.serial;
+          if (!activeDeviceSerial) {
+            setActiveDeviceSerial(newConnected.serial);
+          }
+          addLog(`检测到新设备: ${newConnected.displayName}，正在同步...`);
+          scanConnectedDevices([newConnected]);
+        }
       } catch {
         // Polling is best-effort; explicit refresh still reports errors.
       }
     }, 1500);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [activeDeviceSerial]);
 
   useEffect(() => {
     if (!autoReadNotifications) return;
