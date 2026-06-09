@@ -97,7 +97,7 @@ pub async fn scan_apps(
     device_serial: String,
     state: State<'_, AppState>,
 ) -> AppResult<Vec<AppEntry>> {
-    eprintln!("[scan_apps] start device={device_serial}");
+    append_log(&state.project_dir, &format!("扫描设备 {} 中的应用...", device_serial));
     let config = state.config.lock().clone();
     let scan_device_serial = device_serial.clone();
     let canonical_serial = canonical_adb_device_identity(&device_serial);
@@ -179,10 +179,9 @@ pub async fn scan_apps(
         state.config_store.save(&config)?;
     }
 
-    eprintln!("[scan_apps] done device={device_serial}, {} apps", apps.len());
     append_log(
         &state.project_dir,
-        &format!("scanned {} apps for device={device_serial}", apps.len()),
+        &format!("扫描完成: {} 个应用", apps.len()),
     );
     Ok(apps)
 }
@@ -502,6 +501,16 @@ pub async fn clear_app_metadata_cache(state: State<'_, AppState>) -> AppResult<(
         Ok(())
     })
     .await
+}
+
+#[tauri::command]
+pub fn log_message(message: String, state: State<'_, AppState>) {
+    append_log(&state.project_dir, &message);
+}
+
+#[tauri::command]
+pub fn get_recent_logs(state: State<'_, AppState>) -> Vec<String> {
+    crate::logging::read_recent_logs(&state.project_dir, 80)
 }
 
 async fn run_blocking<T, F>(task: F) -> AppResult<T>

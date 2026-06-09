@@ -46,6 +46,8 @@ pub fn run() {
             commands::list_sms_messages,
             commands::clear_sms_messages,
             commands::read_device_notifications,
+            commands::get_recent_logs,
+            commands::log_message,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

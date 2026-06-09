@@ -8,6 +8,7 @@ import {
   closeWindow,
   deleteLayout,
   getConfig,
+  getRecentLogs,
   getRuntimeStatus,
   listDevices,
   listRunningWindows,
@@ -291,9 +292,11 @@ export default function App() {
     const line = `${ts}  ${msg}`;
     setLogLines((prev) => {
       const next = [...prev, line];
-      return next.length > 50 ? next.slice(-50) : next;
+      return next.length > 80 ? next.slice(-80) : next;
     });
     setTimeout(() => logEndRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
+    // Also persist to backend log file
+    import("./api").then((api) => api.logMessage(msg).catch(() => {}));
   }
 
   function showToast(text: string) {
@@ -441,8 +444,10 @@ export default function App() {
       await Promise.allSettled(
         apps.slice(i, i + batchSize).map(processOne),
       );
+      addLog(`图标获取: ${Math.min(done, total)}/${total}`);
     }
 
+    addLog(`图标获取完成: ${done}/${total}`);
     setEnrichState(null);
   }
 
@@ -784,6 +789,17 @@ export default function App() {
     }, 1500);
     return () => window.clearInterval(timer);
   }, [activeDeviceSerial]);
+
+  // Poll backend logs every 2 seconds
+  useEffect(() => {
+    const timer = window.setInterval(async () => {
+      try {
+        const lines = await getRecentLogs();
+        setLogLines(lines);
+      } catch { /* best-effort */ }
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     if (!autoReadNotifications) return;

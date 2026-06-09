@@ -74,6 +74,14 @@ export function clearSmsMessages() {
   return invoke<void>("clear_sms_messages");
 }
 
+export function getRecentLogs() {
+  return invoke<string[]>("get_recent_logs");
+}
+
+export function logMessage(message: string) {
+  return invoke<void>("log_message", { message });
+}
+
 export function readDeviceNotifications(deviceSerial: string) {
   return invoke<SmsMessage[]>("read_device_notifications", { deviceSerial });
 }
