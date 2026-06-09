@@ -396,95 +396,53 @@ export default function App() {
       ]);
       showToast(`已同步 ${nextApps.length} 个 App`);
 
-      // Background enrichment: cache already loaded by hydrateAppFromConfig.
-      // For apps still missing icon:
-      //   - com.android.* → APK directly (no point scraping store)
-      //   - other apps   → try store (HTTP) first, then APK fallback
+      // Enrichment runs asynchronously so the UI renders immediately
       const toEnrich = nextApps.filter((app) => !app.iconCachePath);
       if (toEnrich.length > 0) {
-        const systemApps = toEnrich.filter((app) =>
-          app.packageName.startsWith("com.android."),
-        );
-        const normalApps = toEnrich.filter(
-          (app) => !app.packageName.startsWith("com.android."),
-        );
-        const enrichOne = (app: AppEntry, source: "store" | "apk") =>
-          refreshAppMetadata(app.deviceSerial, app, source)
-            .then((refreshed) => {
-              setApps((current) =>
-                current.map((item) =>
-                  favoriteKey(item) === favoriteKey(app)
-                    ? {
-                        ...item,
-                        ...refreshed,
-                        favorite: item.favorite,
-                        alias: item.alias,
-                        launchDefaults: item.launchDefaults,
-                        lastLaunchProfile: item.lastLaunchProfile,
-                      }
-                    : item,
-                ),
-              );
-              return refreshed;
-            })
-            .catch((err: unknown) => {
-              addLog(`${displayName(app)} 获取失败: ${String(err)}`);
-              return undefined;
-            });
-
-        let done = 0;
-        const total = toEnrich.length;
-        setEnrichState({ done, total });
-        if (systemApps.length > 0) addLog(`正在从设备获取 ${systemApps.length} 个系统应用...`);
-        if (normalApps.length > 0) addLog(`正在在线获取 ${normalApps.length} 个应用...`);
-
-        // Phase 1a: system apps → APK (no HTTP for com.android.*)
-        if (systemApps.length > 0) {
-          await Promise.allSettled(
-            systemApps.map((app) =>
-              enrichOne(app, "apk").then(() => {
-                done++;
-                setEnrichState({ done, total });
-              }),
-            ),
-          );
-        }
-
-        // Phase 1b: normal apps → store (HTTP)
-        const storeResults: { app: AppEntry; refreshed?: AppEntry }[] = [];
-        if (normalApps.length > 0) {
-          const results = await Promise.allSettled(
-            normalApps.map((app) =>
-              enrichOne(app, "store").then((refreshed) => {
-                done++;
-                setEnrichState({ done, total });
-                return { app, refreshed };
-              }),
-            ),
-          );
-          for (const r of results) {
-            if (r.status === "fulfilled" && r.value) {
-              storeResults.push(r.value);
-            }
-          }
-        }
-
-        // Phase 2: APK fallback for normal apps still without icon
-        const stillNeedIcon = storeResults.filter(
-          (sr) => !sr.refreshed?.iconCachePath,
-        );
-        if (stillNeedIcon.length > 0) {
-          await Promise.allSettled(
-            stillNeedIcon.map(({ app }) => enrichOne(app, "apk")),
-          );
-        }
-
-        setEnrichState({ done: total, total });
+        enrichAppsInBackground(toEnrich);
       }
     } finally {
       setScanning(false);
       setEnrichState(null);
     }
+  }
+
+  async function enrichAppsInBackground(apps: AppEntry[]) {
+    addLog(`正在从设备获取 ${apps.length} 个应用图标...`);
+    let done = 0;
+    const total = apps.length;
+    setEnrichState({ done, total });
+
+    const processOne = (app: AppEntry) =>
+      refreshAppMetadata(app.deviceSerial, app)
+        .then((refreshed) => {
+          setApps((current) =>
+            current.map((item) =>
+              favoriteKey(item) === favoriteKey(app)
+                ? { ...item, ...refreshed, favorite: item.favorite, alias: item.alias,
+                    launchDefaults: item.launchDefaults, lastLaunchProfile: item.lastLaunchProfile }
+                : item,
+            ),
+          );
+          return refreshed;
+        })
+        .catch((err: unknown) => {
+          addLog(`${displayName(app)} 获取失败: ${String(err)}`);
+          return undefined;
+        })
+        .finally(() => {
+          done++;
+          setEnrichState({ done, total });
+        });
+
+    const batchSize = 5;
+    for (let i = 0; i < apps.length; i += batchSize) {
+      await Promise.allSettled(
+        apps.slice(i, i + batchSize).map(processOne),
+      );
+    }
+
+    setEnrichState(null);
   }
 
   async function saveRuntimeConfig() {
@@ -604,11 +562,11 @@ export default function App() {
     await updateAppConfig(app, { favorite: !app.favorite }, !app.favorite);
   }
 
-  async function refreshOneApp(app: AppEntry, source: "store" | "apk") {
+  async function refreshOneApp(app: AppEntry) {
     setAppContextMenu(null);
     setToast(null);
     try {
-      const refreshed = await refreshAppMetadata(app.deviceSerial, app, source);
+      const refreshed = await refreshAppMetadata(app.deviceSerial, app);
       setApps((current) =>
         current.map((item) =>
           favoriteKey(item) === favoriteKey(app)
@@ -647,7 +605,7 @@ export default function App() {
           },
         };
       });
-      showToast(`${displayName(refreshed)} 已由${source === "store" ? "应用商店" : "APK"}刷新`);
+      showToast(`${displayName(refreshed)} 已刷新`);
     } catch (error) {
       showToast(String(error));
     }
@@ -779,7 +737,10 @@ export default function App() {
     setSmsMessages([]);
   }
 
+  const didInit = useRef(false);
   useEffect(() => {
+    if (didInit.current) return;
+    didInit.current = true;
     loadInitialData().catch((error) => showToast(String(error)));
   }, []);
 
@@ -1175,11 +1136,8 @@ export default function App() {
           </button>
           <button onClick={() => void editAlias(appContextMenu.app)}>✎ 改名</button>
           <hr />
-          <button onClick={() => void refreshOneApp(appContextMenu.app, "store")}>
-            由应用商店刷新
-          </button>
-          <button onClick={() => void refreshOneApp(appContextMenu.app, "apk")}>
-            由 APK 刷新
+          <button onClick={() => void refreshOneApp(appContextMenu.app)}>
+            刷新图标
           </button>
           <hr />
           <button onClick={() => { const pkg = appContextMenu.app.packageName; setAppContextMenu(null); navigator.clipboard.writeText(pkg).then(() => showToast("已复制: " + pkg)).catch(() => showToast(pkg)); }}>

@@ -8,13 +8,12 @@ import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
+import android.util.Base64;
 
-import java.io.File;
-import java.io.FileOutputStream;
+import java.io.ByteArrayOutputStream;
 
 /**
  * ContentProvider that resolves Android app labels and icons on-device.
@@ -22,10 +21,8 @@ import java.io.FileOutputStream;
  * URI: content://com.scrcpyappdock.bridge/<package_name>
  *
  * Query projection values:
- *   - "label"     → human-readable app name in the current system language
- *   - "icon_path" → writes a PNG to /data/local/tmp/ and returns the path
- *
- * The caller should adb pull the icon file and then adb shell rm it.
+ *   - "label"     → human-readable app name
+ *   - "icon_png"  → base64-encoded PNG (192dp × density px)
  */
 public class BridgeProvider extends ContentProvider {
 
@@ -37,42 +34,42 @@ public class BridgeProvider extends ContentProvider {
     @Override
     public Cursor query(Uri uri, String[] projection, String selection,
                         String[] selectionArgs, String sortOrder) {
-        // URI path segment = package name
         String pkg = uri.getPathSegments().get(0);
         PackageManager pm = getContext().getPackageManager();
-        MatrixCursor cursor = new MatrixCursor(new String[] {"label", "icon_path"});
+        MatrixCursor cursor = new MatrixCursor(new String[] {"label", "icon_png"});
 
         try {
             ApplicationInfo appInfo = pm.getApplicationInfo(pkg, 0);
             String label = pm.getApplicationLabel(appInfo).toString();
 
-            // --- Render icon to PNG -----------------------------------------------
-            Drawable icon = pm.getApplicationIcon(appInfo);
-            Bitmap bitmap;
-            if (icon instanceof BitmapDrawable) {
-                bitmap = ((BitmapDrawable) icon).getBitmap();
-            } else {
-                // AdaptiveIconDrawable or other vector drawable — render to bitmap
-                float density = getContext().getResources().getDisplayMetrics().density;
-                int size = (int) (192f * density);
-                bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
-                Canvas canvas = new Canvas(bitmap);
-                icon.setBounds(0, 0, size, size);
-                icon.draw(canvas);
+            String iconBase64 = null;
+            try {
+                Drawable icon = pm.getApplicationIcon(appInfo);
+                Bitmap bitmap;
+                if (icon instanceof BitmapDrawable) {
+                    bitmap = ((BitmapDrawable) icon).getBitmap();
+                } else {
+                    float density = getContext().getResources().getDisplayMetrics().density;
+                    int size = (int) (192f * density);
+                    bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+                    Canvas canvas = new Canvas(bitmap);
+                    icon.setBounds(0, 0, size, size);
+                    icon.draw(canvas);
+                }
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, baos);
+                iconBase64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+            } catch (Exception e) {
+                android.util.Log.w("BridgeProvider", "icon failed for " + pkg, e);
             }
-
-            String safePkg = pkg.replaceAll("[^a-zA-Z0-9._]", "_");
-            File iconFile = new File("/data/local/tmp", "scrcpy_icon_" + safePkg + ".png");
-            FileOutputStream fos = new FileOutputStream(iconFile);
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos);
-            fos.close();
-            // ------------------------------------------------------------------------
 
             MatrixCursor.RowBuilder row = cursor.newRow();
             row.add("label", label);
-            row.add("icon_path", iconFile.getAbsolutePath());
-        } catch (Exception ignored) {
-            // Return empty cursor — caller will see no results and fall back
+            if (iconBase64 != null) {
+                row.add("icon_png", iconBase64);
+            }
+        } catch (Exception e) {
+            android.util.Log.w("BridgeProvider", "query failed for " + pkg, e);
         }
 
         return cursor;

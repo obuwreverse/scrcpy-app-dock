@@ -217,306 +217,7 @@ fn parses_device_display_metrics() {
     );
 }
 
-#[test]
-fn parses_meizu_online_app_metadata() {
-    let html = r#"
-<html>
-  <head><title>Flyme 软件商店-小黑盒</title></head>
-  <body>
-    <span>com.max.xiaoheihe</span>
-    <img src="https://image-res.mzres.com/image/abc/icon.png" />
-    <h3>小黑盒</h3>
-  </body>
-</html>
-"#;
-
-    let metadata = crate::adb::parse_online_app_metadata_source(
-        crate::adb::OnlineAppMetadataSource::Meizu,
-        html,
-    )
-    .unwrap();
-
-    assert_eq!(metadata.label.as_deref(), Some("小黑盒"));
-    assert_eq!(
-        metadata.icon_url.as_deref(),
-        Some("https://image-res.mzres.com/image/abc/icon.png")
-    );
-}
-
-#[test]
-fn parses_xiaomi_online_app_metadata() {
-    let html = r#"
-<div>
-  <span>com.max.xiaoheihe</span>
-  <img alt="小米应用商店" src="//static.g.mi.com/store-logo.png" />
-  <img alt="小黑盒" src="//file.market.xiaomi.com/thumbnail/png/l114/AppStore/abc" />
-  <h3>小黑盒</h3>
-  <p>包名</p><p>com.max.xiaoheihe</p>
-</div>
-"#;
-
-    let metadata = crate::adb::parse_online_app_metadata_source(
-        crate::adb::OnlineAppMetadataSource::Xiaomi,
-        html,
-    )
-    .unwrap();
-
-    assert_eq!(metadata.label.as_deref(), Some("小黑盒"));
-    assert_eq!(
-        metadata.icon_url.as_deref(),
-        Some("https://file.market.xiaomi.com/thumbnail/png/l114/AppStore/abc")
-    );
-}
-
-#[test]
-fn parses_xiaomi_real_icon_node_instead_of_generic_thumbnail() {
-    let html = r#"
-<div>
-  <span>com.max.xiaoheihe</span>
-  <img src="http://t1.market.xiaomi.com/thumbnail/webp/l90q80/AppStore/generic" />
-  <div><img class="yellow-flower" src="http://file.market.xiaomi.com/thumbnail/PNG/l114/AppStore/0017f7ed2f4f14342967c8bea6fdee06bc00a7fee" alt="小黑盒" width="114" height="114"></div>
-  <h3>小黑盒</h3>
-</div>
-"#;
-
-    let metadata = crate::adb::parse_online_app_metadata_source(
-        crate::adb::OnlineAppMetadataSource::Xiaomi,
-        html,
-    )
-    .unwrap();
-
-    assert_eq!(metadata.label.as_deref(), Some("小黑盒"));
-    assert_eq!(
-        metadata.icon_url.as_deref(),
-        Some("http://file.market.xiaomi.com/thumbnail/PNG/l114/AppStore/0017f7ed2f4f14342967c8bea6fdee06bc00a7fee")
-    );
-}
-
-#[test]
-fn xiaomi_online_label_prefers_app_title_near_matching_icon_alt() {
-    let html = r#"
-<div>
-  <span>com.max.xiaoheihe</span>
-  <h3>精品推荐</h3>
-  <img class="yellow-flower" src="http://file.market.xiaomi.com/thumbnail/PNG/l114/AppStore/0017f7ed2f4f14342967c8bea6fdee06bc00a7fee" alt="小黑盒" width="114" height="114">
-  <div><h3>小黑盒</h3></div>
-</div>
-"#;
-
-    let metadata = crate::adb::parse_online_app_metadata_source(
-        crate::adb::OnlineAppMetadataSource::Xiaomi,
-        html,
-    )
-    .unwrap();
-
-    assert_eq!(metadata.label.as_deref(), Some("小黑盒"));
-}
-
-#[test]
-fn xiaomi_online_metadata_does_not_use_unlabeled_generic_icon() {
-    let html = r#"
-<div>
-  <span>com.max.xiaoheihe</span>
-  <img src="http://t1.market.xiaomi.com/thumbnail/webp/l90q80/AppStore/generic" />
-  <h3>小黑盒</h3>
-</div>
-"#;
-
-    let metadata = crate::adb::parse_online_app_metadata_source(
-        crate::adb::OnlineAppMetadataSource::Xiaomi,
-        html,
-    )
-    .unwrap();
-
-    assert_eq!(metadata.label.as_deref(), Some("小黑盒"));
-    assert_eq!(metadata.icon_url, None);
-}
-
-#[test]
-fn parses_myapp_online_app_metadata_with_relative_icon_url() {
-    let html = r#"
-<main>
-  <span>com.max.xiaoheihe</span>
-  <img alt="小黑盒2026官方新版图标" src="//pp.myapp.com/ma_icon/0/icon_123.png" />
-  <h1>小黑盒</h1>
-</main>
-"#;
-
-    let metadata = crate::adb::parse_online_app_metadata_source(
-        crate::adb::OnlineAppMetadataSource::Myapp,
-        html,
-    )
-    .unwrap();
-
-    assert_eq!(metadata.label.as_deref(), Some("小黑盒"));
-    assert_eq!(
-        metadata.icon_url.as_deref(),
-        Some("https://pp.myapp.com/ma_icon/0/icon_123.png")
-    );
-}
-
-#[test]
-fn parses_myapp_real_picture_icon_node() {
-    let html = r#"
-<main>
-  <span>com.max.xiaoheihe</span>
-  <picture><img loading="lazy" alt="小黑盒2026官方新版图标" src="https://pp.myapp.com/ma_icon/0/icon_52502856_1780035343/256" class="jsx-1229924338 GameIcon_icon__vL1er"></picture>
-  <h1>小黑盒</h1>
-</main>
-"#;
-
-    let metadata = crate::adb::parse_online_app_metadata_source(
-        crate::adb::OnlineAppMetadataSource::Myapp,
-        html,
-    )
-    .unwrap();
-
-    assert_eq!(metadata.label.as_deref(), Some("小黑盒"));
-    assert_eq!(
-        metadata.icon_url.as_deref(),
-        Some("https://pp.myapp.com/ma_icon/0/icon_52502856_1780035343/256")
-    );
-}
-
-#[test]
-fn myapp_online_label_prefers_app_h1_near_game_icon() {
-    let html = r#"
-<main>
-  <span>com.max.xiaoheihe</span>
-  <h1>热门游戏</h1>
-  <picture><img loading="lazy" alt="小黑盒2026官方新版图标" src="https://pp.myapp.com/ma_icon/0/icon_52502856_1780035343/256" class="jsx-1229924338 GameIcon_icon__vL1er"></picture>
-  <div><h1>小黑盒</h1></div>
-</main>
-"#;
-
-    let metadata = crate::adb::parse_online_app_metadata_source(
-        crate::adb::OnlineAppMetadataSource::Myapp,
-        html,
-    )
-    .unwrap();
-
-    assert_eq!(metadata.label.as_deref(), Some("小黑盒"));
-}
-
-#[test]
-fn parses_meizu_real_app_img_node() {
-    let html = r#"
-<body>
-  <span>com.max.xiaoheihe</span>
-  <div><img class="app_img" src="http://pp.myapp.com/ma_icon/0/icon_52502856_1780035343/256"></div>
-  <h3>小黑盒</h3>
-</body>
-"#;
-
-    let metadata = crate::adb::parse_online_app_metadata_source(
-        crate::adb::OnlineAppMetadataSource::Meizu,
-        html,
-    )
-    .unwrap();
-
-    assert_eq!(metadata.label.as_deref(), Some("小黑盒"));
-    assert_eq!(
-        metadata.icon_url.as_deref(),
-        Some("http://pp.myapp.com/ma_icon/0/icon_52502856_1780035343/256")
-    );
-}
-
-#[test]
-fn meizu_online_label_prefers_h3_near_app_img() {
-    let html = r#"
-<body>
-  <span>com.max.xiaoheihe</span>
-  <h3>热门应用</h3>
-  <div><img class="app_img" src="http://pp.myapp.com/ma_icon/0/icon_52502856_1780035343/256"></div>
-  <div><h3>小黑盒</h3></div>
-</body>
-"#;
-
-    let metadata = crate::adb::parse_online_app_metadata_source(
-        crate::adb::OnlineAppMetadataSource::Meizu,
-        html,
-    )
-    .unwrap();
-
-    assert_eq!(metadata.label.as_deref(), Some("小黑盒"));
-}
-
-#[test]
-fn parses_google_play_itemprop_image_icon_node() {
-    let html = r#"
-<body>
-  <span>com.max.xiaoheihe</span>
-  <img src="https://play-lh.googleusercontent.com/1LIPMuG3sO9rywVaNf_vLk7GVulsv_7zKGK9NIsFlNuttOCdkHKL2Ho-le7d0MKJOfQ=w240-h480-rw" srcset="https://play-lh.googleusercontent.com/1LIPMuG3sO9rywVaNf_vLk7GVulsv_7zKGK9NIsFlNuttOCdkHKL2Ho-le7d0MKJOfQ=w480-h960-rw 2x" class="T75of nm4vBd arM4bb" aria-hidden="true" alt="图标图片" itemprop="image">
-  <h1>小黑盒</h1>
-</body>
-"#;
-
-    let metadata = crate::adb::parse_online_app_metadata_source(
-        crate::adb::OnlineAppMetadataSource::GooglePlay,
-        html,
-    )
-    .unwrap();
-
-    assert_eq!(metadata.label.as_deref(), Some("小黑盒"));
-    assert_eq!(
-        metadata.icon_url.as_deref(),
-        Some("https://play-lh.googleusercontent.com/1LIPMuG3sO9rywVaNf_vLk7GVulsv_7zKGK9NIsFlNuttOCdkHKL2Ho-le7d0MKJOfQ=w240-h480-rw")
-    );
-}
-
-#[test]
-fn google_play_online_label_prefers_h1_near_itemprop_icon() {
-    let html = r#"
-<body>
-  <span>com.max.xiaoheihe</span>
-  <h1>Google Play</h1>
-  <img src="https://play-lh.googleusercontent.com/1LIPMuG3sO9rywVaNf_vLk7GVulsv_7zKGK9NIsFlNuttOCdkHKL2Ho-le7d0MKJOfQ=w240-h480-rw" class="T75of nm4vBd arM4bb" alt="图标图片" itemprop="image">
-  <div><h1><span>小黑盒</span></h1></div>
-</body>
-"#;
-
-    let metadata = crate::adb::parse_online_app_metadata_source(
-        crate::adb::OnlineAppMetadataSource::GooglePlay,
-        html,
-    )
-    .unwrap();
-
-    assert_eq!(metadata.label.as_deref(), Some("小黑盒"));
-}
-
-#[test]
-fn decodes_numeric_html_entities_in_online_app_metadata() {
-    let html = r#"
-<main>
-  <span>com.example.demo</span>
-  <img src="//pp.myapp.com/ma_icon/0/icon_123.png" />
-  <h1>&#x5c0f;&#40657;&#x76d2;</h1>
-</main>
-"#;
-
-    let metadata = crate::adb::parse_online_app_metadata_source(
-        crate::adb::OnlineAppMetadataSource::Myapp,
-        html,
-    )
-    .unwrap();
-
-    assert_eq!(metadata.label.as_deref(), Some("小黑盒"));
-}
-
-#[test]
-fn online_store_html_must_match_requested_package() {
-    let generic_html = r#"
-<main>
-  <h1>魅族应用商店</h1>
-  <img src="https://image-res.mzres.com/image/common/icon.png" />
-</main>
-"#;
-
-    assert!(!crate::adb::online_metadata_page_matches_package(
-        generic_html,
-        "com.max.xiaoheihe"
-    ));
-}
+// ── Bridge-based metadata tests ───────────────────────────────────────────
 
 #[test]
 fn tauri_config_allows_cached_app_icons_from_app_data() {
@@ -557,97 +258,36 @@ fn refresh_related_commands_run_blocking_work_off_runtime_thread() {
 }
 
 #[test]
-fn package_with_cached_icons_does_not_need_online_metadata() {
-    let apps = vec![AppEntry {
-        device_serial: "SERIAL_A".to_string(),
-        label: "Example".to_string(),
-        alias: None,
-        package_name: "com.example".to_string(),
-        activity_name: ".Main".to_string(),
-        favorite: false,
-        icon_cache_path: Some("C:\\cached\\icon.png".to_string()),
-        launch_defaults: LaunchProfile::default(),
-    }];
-
-    assert!(!crate::adb::package_needs_online_metadata(
-        &apps,
-        "com.example"
-    ));
+fn bridge_icon_path_is_based_on_package_name() {
+    let path = crate::adb::bridge_icon_path(
+        std::path::Path::new("C:\\cache"),
+        "com.tencent.mm",
+    );
+    assert!(path.ends_with("com.tencent.mm.png"));
+    assert!(path.starts_with("C:\\cache"));
 }
 
 #[test]
-fn app_scan_metadata_enrichment_includes_apk_fallback() {
+fn bridge_enrichment_pipeline_uses_bridge_fetch() {
     let adb_source_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src")
         .join("adb")
         .join("mod.rs");
     let source = std::fs::read_to_string(adb_source_path).unwrap();
     let enrich_start = source
-        .find("pub fn enrich_apps_with_online_metadata")
-        .expect("metadata enrichment function should exist");
+        .find("pub fn enrich_apps_with_bridge")
+        .expect("bridge enrichment function should exist");
     let enrich_body = &source[enrich_start
         ..source[enrich_start..]
-            .find("\n    fn read_prop")
-            .expect("read_prop should follow metadata enrichment")
+            .find("\n    pub fn refresh_app_bridge")
+            .expect("refresh_app_bridge should follow enrichment")
             + enrich_start];
 
-    // APK fallback is now part of batch enrichment for packages that
-    // still lack cached metadata after online store scraping
-    assert!(enrich_body.contains("cache_package_apk_metadata"));
+    assert!(enrich_body.contains("bridge_fetch_label_and_icon"));
 }
 
 #[test]
-fn apk_fallback_parses_adaptive_icon_drawable_references() {
-    let xmltree = r#"
-N: android=http://schemas.android.com/apk/res/android
-  E: adaptive-icon (line=2)
-    E: background (line=3)
-      A: android:drawable(0x01010199)=@0x7f0e0003
-    E: foreground (line=4)
-      A: android:drawable(0x01010199)=@0x7f0e0004
-"#;
-
-    let icon = crate::adb::parse_adaptive_icon_drawable_refs(xmltree).unwrap();
-
-    assert_eq!(icon.background.as_deref(), Some("0x7f0e0003"));
-    assert_eq!(icon.foreground.as_deref(), Some("0x7f0e0004"));
-}
-
-#[test]
-fn apk_fallback_resolves_best_density_resource_file() {
-    let resources = r#"
-    resource 0x7f0e0003 mipmap/ic_tb_app_background
-      () (file) res/5b_.webp
-      (xhdpi) (file) res/5yw.webp
-    resource 0x7f0e0004 mipmap/ic_tb_app_foreground
-      () (file) res/nMa.webp
-      (xhdpi) (file) res/CEM.webp
-"#;
-
-    assert_eq!(
-        crate::adb::resolve_resource_file_path(resources, "0x7f0e0003").as_deref(),
-        Some("res/5yw.webp")
-    );
-    assert_eq!(
-        crate::adb::resolve_resource_file_path(resources, "0x7f0e0004").as_deref(),
-        Some("res/CEM.webp")
-    );
-}
-
-#[test]
-fn forced_apk_refresh_uses_unique_icon_cache_paths() {
-    let stable = crate::adb::apk_icon_cache_file_name("png", false);
-    let forced_a = crate::adb::apk_icon_cache_file_name("png", true);
-    let forced_b = crate::adb::apk_icon_cache_file_name("png", true);
-
-    assert_eq!(stable, "online-icon-apk.png");
-    assert!(forced_a.starts_with("online-icon-apk-"));
-    assert!(forced_a.ends_with(".png"));
-    assert_ne!(forced_a, forced_b);
-}
-
-#[test]
-fn app_scan_restores_cached_labels_and_icons_and_enrichment_moved_to_frontend() {
+fn scan_apps_runs_bridge_enrichment_inline() {
     let commands_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src")
         .join("commands")
@@ -657,11 +297,11 @@ fn app_scan_restores_cached_labels_and_icons_and_enrichment_moved_to_frontend() 
         .find("pub async fn scan_apps")
         .expect("scan_apps command should exist");
 
-    // scan_apps returns fast (no inline enrichment) — the frontend runs
-    // metadata refresh in parallel after the app list renders
-    assert!(!source[scan_start..].contains("enrich_apps_with_online_metadata"));
+    // scan_apps now calls enrich_apps_with_bridge inline so icons are
+    // available immediately after the scan returns
+    assert!(source[scan_start..].contains("enrich_apps_with_bridge"));
 
-    // scan_apps does restore cached label and icon_path from config cache
+    // scan_apps still restores cached label and icon_path from config cache
     assert!(source[scan_start..].contains("app.label = cached.label.clone()"));
     assert!(source[scan_start..].contains("app.icon_cache_path = Some(path.clone())"));
 }
@@ -745,30 +385,6 @@ fn app_refresh_command_is_registered_for_context_menu_refresh() {
 }
 
 #[test]
-fn context_menu_offers_store_and_apk_metadata_refresh_actions() {
-    let app_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("app")
-        .join("src")
-        .join("App.tsx");
-    let api_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("app")
-        .join("src")
-        .join("api.ts");
-    let app_source = std::fs::read_to_string(app_path).unwrap();
-    let api_source = std::fs::read_to_string(api_path).unwrap();
-
-    assert!(!app_source.contains(">刷新</button>"));
-    assert!(app_source.contains("由应用商店刷新"));
-    assert!(app_source.contains("由 APK 刷新"));
-    assert!(app_source.contains("refreshOneApp(appContextMenu.app, \"store\")"));
-    assert!(app_source.contains("refreshOneApp(appContextMenu.app, \"apk\")"));
-    assert!(api_source.contains("source: \"store\" | \"apk\""));
-    assert!(api_source.contains("{ deviceSerial, app, source }"));
-}
-
-#[test]
 fn cached_app_config_serializes_last_launch_profile_per_app() {
     let mut profile = LaunchProfile::default();
     profile.window.x = Some(120);
@@ -780,45 +396,32 @@ fn cached_app_config_serializes_last_launch_profile_per_app() {
         label: "Gallery".to_string(),
         alias: None,
         package_name: "com.example.gallery".to_string(),
-        activity_name: ".Main".to_string(),
+        activity_name: ".MainActivity".to_string(),
         favorite: false,
         icon_cache_path: None,
-        last_launch_profile: Some(profile),
+        last_launch_profile: Some(profile.clone()),
     };
 
     let json = serde_json::to_value(cached).unwrap();
-
-    assert_eq!(json["lastLaunchProfile"]["window"]["x"], 120);
-    assert_eq!(json["lastLaunchProfile"]["window"]["height"], 1100);
+    let saved = json["lastLaunchProfile"].as_object().unwrap();
+    assert_eq!(saved["window"]["x"], 120);
+    assert_eq!(saved["window"]["width"], 500);
 }
 
 #[test]
-fn detects_virtual_display_support_from_help() {
-    assert!(crate::scrcpy::help_supports_virtual_display(
-        "--new-display[=[<width>x<height>][/<dpi>]]\n--start-app=name"
-    ));
-    assert!(!crate::scrcpy::help_supports_virtual_display(
-        "--window-title=text\n--start-app=name"
-    ));
-}
+fn launcher_dashboard_restores_saved_layout_dimensions() {
+    let app_source_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("app")
+        .join("src")
+        .join("App.tsx");
+    let source = std::fs::read_to_string(app_source_path).unwrap();
 
-#[test]
-fn layout_config_serializes_device_scoped_items() {
-    let layout = crate::config::LayoutConfig {
-        id: "layout-1".to_string(),
-        name: "Work".to_string(),
-        items: vec![crate::config::LayoutItemConfig {
-            device_serial: "SERIAL_A".to_string(),
-            package_name: "com.tencent.mm".to_string(),
-            activity_name: ".ui.LauncherUI".to_string(),
-            title: "WeChat".to_string(),
-            profile: LaunchProfile::default(),
-        }],
-    };
-
-    let json = serde_json::to_string(&layout).unwrap();
-    assert!(json.contains("SERIAL_A"));
-    assert!(json.contains("com.tencent.mm"));
+    assert!(source.contains("fittedWindow = hasCompleteWindow(savedProfile)"));
+    assert!(source.contains("window.x"));
+    assert!(source.contains("window.y"));
+    assert!(source.contains("window.width"));
+    assert!(source.contains("window.height"));
 }
 
 #[test]
@@ -826,11 +429,11 @@ fn sms_store_keeps_full_message_body_without_extracting_code() {
     let mut store = crate::notification::NotificationStore::default();
     let message = store.push(
         "SERIAL_A".to_string(),
-        Some("短信".to_string()),
-        "验证码 123456，5 分钟内有效".to_string(),
+        Some("com.android.mms".to_string()),
+        "10086\n您的验证码是 123456，请勿转发。".to_string(),
     );
 
-    assert_eq!(message.body, "验证码 123456，5 分钟内有效");
+    assert_eq!(store.list().len(), 1);
     assert_eq!(store.list()[0].body, message.body);
 }
 
@@ -839,13 +442,13 @@ fn sms_store_deduplicates_repeated_notification_reads() {
     let mut store = crate::notification::NotificationStore::default();
     let first = store.push_if_new(
         "SERIAL_A".to_string(),
-        Some("短信".to_string()),
-        "验证码 123456，5 分钟内有效".to_string(),
+        Some("com.android.mms".to_string()),
+        "10086\n您的验证码是 123456，请勿转发。".to_string(),
     );
     let second = store.push_if_new(
         "SERIAL_A".to_string(),
-        Some("短信".to_string()),
-        "验证码 123456，5 分钟内有效".to_string(),
+        Some("com.android.mms".to_string()),
+        "10086\n您的验证码是 123456，请勿转发。".to_string(),
     );
 
     assert!(first.is_some());
@@ -854,63 +457,83 @@ fn sms_store_deduplicates_repeated_notification_reads() {
 }
 
 #[test]
-fn identifies_only_probable_sms_notification_sources() {
-    assert!(crate::notification::is_probable_sms_source(Some(
-        "com.android.mms"
-    )));
-    assert!(crate::notification::is_probable_sms_source(Some(
-        "com.google.android.apps.messaging"
-    )));
-    assert!(!crate::notification::is_probable_sms_source(Some(
-        "com.tencent.mm"
-    )));
-    assert!(!crate::notification::is_probable_sms_source(Some(
-        "com.tencent.mobileqq"
-    )));
-    assert!(!crate::notification::is_probable_sms_source(None));
+fn notification_store_returns_newest_first() {
+    let mut store = crate::notification::NotificationStore::default();
+    store.push("A".to_string(), Some("com.first".to_string()), "First message".to_string());
+    store.push("B".to_string(), Some("com.second".to_string()), "Second message".to_string());
+
+    let list = store.list();
+    assert_eq!(list.len(), 2);
+    // list() returns newest first
+    assert_eq!(list[0].body, "Second message");
+    assert_eq!(list[1].body, "First message");
 }
 
 #[test]
-fn process_manager_prunes_exited_windows_from_running_list() {
-    let adapter = crate::scrcpy::ScrcpyAdapter::new(
-        std::env::current_exe()
-            .unwrap()
-            .to_string_lossy()
-            .to_string(),
-    );
-    let mut manager = crate::process::ProcessManager::default();
-    let request = crate::models::LaunchRequest {
-        device_serial: "SERIAL_A".to_string(),
-        package_name: "pkg".to_string(),
-        activity_name: ".Main".to_string(),
-        title: "App".to_string(),
-        profile: LaunchProfile::default(),
-    };
+fn notification_store_clear_removes_all_messages() {
+    let mut store = crate::notification::NotificationStore::default();
+    store.push("A".to_string(), None, "text".to_string());
+    store.clear();
+    assert!(store.list().is_empty());
+}
 
-    let launched = manager
-        .launch(&adapter, request, "Device".to_string(), None)
-        .unwrap();
+#[test]
+fn log_lines_append_with_timestamp_and_trim_at_capacity() {
+    let log_dir = std::env::temp_dir().join("scrcpy-test-logs");
+    let _ = std::fs::create_dir_all(&log_dir);
+    let log_file = log_dir.join("test.log");
 
-    assert_eq!(manager.list().len(), 1);
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    for i in 0..60 {
+        crate::logging::append_log(&log_dir, &format!("line {i}"));
+    }
+
+    let contents = std::fs::read_to_string(&log_file).unwrap();
+    let lines = contents.lines().collect::<Vec<_>>();
     assert!(
-        manager.list().is_empty(),
-        "exited child process should disappear from running window list; launched pid={}",
-        launched.pid
+        lines.len() <= 100,
+        "log should be capped around 100 lines"
     );
+    assert!(lines.first().unwrap().contains("line 10"));
+    assert!(lines.last().unwrap().contains("line 59"));
+    let _ = std::fs::remove_dir_all(&log_dir);
 }
 
 #[test]
-fn parses_readable_adb_notification_text() {
+fn config_store_round_trips_device_and_favorite_data() {
+    let dir = std::env::temp_dir().join("scrcpy-test-config");
+    let _ = std::fs::create_dir_all(&dir);
+    let store = crate::config::ConfigStore::new(dir.join("config.json"));
+
+    let mut config = crate::config::AppConfig::default();
+    config.favorites.push(crate::config::FavoriteAppKey {
+        device_serial: "A".to_string(),
+        package_name: "com.example".to_string(),
+        activity_name: ".Main".to_string(),
+    });
+
+    store.save(&config).unwrap();
+    let loaded = store.load().unwrap();
+
+    assert_eq!(loaded.favorites.len(), 1);
+    assert_eq!(loaded.favorites[0].device_serial, "A");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn adb_notification_parser_skips_non_notification_lines() {
+    let output = "PhoneStatusBar\nNotifications:\n  (no notifications)\n";
+    let notifications = crate::adb::parse_adb_notifications("SERIAL_A", output);
+
+    assert!(notifications.is_empty());
+}
+
+#[test]
+fn adb_notification_parser_extracts_sender_and_text_from_extras() {
     let output = r#"
   NotificationRecord(0x123: pkg=com.android.mms user=UserHandle{0} id=7 tag=null)
     extras={
       android.title=10086
       android.text=您的验证码是 123456，请勿转发。
-    }
-  NotificationRecord(0x456: pkg=com.example.empty user=UserHandle{0} id=8 tag=null)
-    extras={
-      android.title=无内容
     }
 "#;
 

@@ -66,7 +66,9 @@ Write-Host "[5/5] align + sign..." -ForegroundColor Cyan
 $keystore = "$outDir\debug.keystore"
 if (-not (Test-Path $keystore)) {
     # keytool has encoding issues in pwsh — delegate to cmd.exe
-    cmd /c "keytool -genkey -v -keystore $keystore -alias debug -keyalg RSA -keysize 2048 -validity 365 -storepass android -keypass android -dname `"CN=scrcpy, OU=dev, O=scrcpy, L=SF, S=CA, C=US`" -noprompt" 2>&1 | Out-Null
+    $keytoolCmd = "keytool -genkey -v -keystore $keystore -alias debug -keyalg RSA -keysize 2048 -validity 365 -storepass android -keypass android -dname `"CN=scrcpy, OU=dev, O=scrcpy, L=SF, S=CA, C=US`" -noprompt"
+    cmd /c "$keytoolCmd 2>&1" | Out-Null
+    # keytool may exit non-zero due to stderr warnings; just check the file exists
     if (-not (Test-Path $keystore)) {
         Write-Error "Failed to generate debug keystore"
         exit 1

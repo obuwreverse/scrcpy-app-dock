@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.scrcpyappdock.bridge">
+    package="com.scrcpyappdock.bridge"
+    android:versionCode="3"
+    android:versionName="3">
+
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35" />
+
+    <!-- Sideloaded APK: need full package visibility to query any app -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
     <!-- Android 11+: declare intent queries so PackageManager can see other apps -->
     <queries>

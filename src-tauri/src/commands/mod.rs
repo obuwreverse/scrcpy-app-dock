@@ -1,4 +1,4 @@
-use crate::adb::{canonical_adb_device_identity, AdbAdapter, AppMetadataRefreshSource};
+use crate::adb::{canonical_adb_device_identity, AdbAdapter};
 use crate::config::{CachedAppConfig, DeviceConfig, LayoutConfig, LayoutItemConfig};
 use crate::error::{AppError, AppResult};
 use crate::logging::append_log;
@@ -97,6 +97,7 @@ pub async fn scan_apps(
     device_serial: String,
     state: State<'_, AppState>,
 ) -> AppResult<Vec<AppEntry>> {
+    eprintln!("[scan_apps] start device={device_serial}");
     let config = state.config.lock().clone();
     let scan_device_serial = device_serial.clone();
     let canonical_serial = canonical_adb_device_identity(&device_serial);
@@ -121,7 +122,10 @@ pub async fn scan_apps(
                 app.label = cached.label.clone();
                 app.alias = cached.alias.clone();
                 if let Some(path) = &cached.icon_cache_path {
-                    app.icon_cache_path = Some(path.clone());
+                    // Only restore if cached icon file still exists on disk
+                    if std::path::Path::new(path).exists() {
+                        app.icon_cache_path = Some(path.clone());
+                    }
                 }
                 if let Some(profile) = &cached.last_launch_profile {
                     app.launch_defaults = profile.clone();
@@ -175,6 +179,7 @@ pub async fn scan_apps(
         state.config_store.save(&config)?;
     }
 
+    eprintln!("[scan_apps] done device={device_serial}, {} apps", apps.len());
     append_log(
         &state.project_dir,
         &format!("scanned {} apps for device={device_serial}", apps.len()),
@@ -186,28 +191,17 @@ pub async fn scan_apps(
 pub async fn refresh_app_metadata(
     device_serial: String,
     app: AppEntry,
-    source: String,
     state: State<'_, AppState>,
 ) -> AppResult<AppEntry> {
-    let refresh_source = match source.as_str() {
-        "store" => AppMetadataRefreshSource::Store,
-        "apk" => AppMetadataRefreshSource::Apk,
-        _ => {
-            return Err(AppError::Message(format!(
-                "unknown metadata refresh source: {source}"
-            )));
-        }
-    };
     let config = state.config.lock().clone();
     let project_dir = state.project_dir.clone();
     let refresh_device_serial = device_serial.clone();
     let refreshed = run_blocking(move || {
         let adb = AdbAdapter::new(config.runtime.adb_path.clone());
-        Ok(adb.refresh_app_metadata(
+        Ok(adb.refresh_app_bridge(
             &refresh_device_serial,
             &app,
             &project_dir.join("app-metadata"),
-            refresh_source,
         ))
     })
     .await?;
@@ -246,8 +240,8 @@ pub async fn refresh_app_metadata(
     append_log(
         &state.project_dir,
         &format!(
-            "refreshed metadata source={} device={} package={}",
-            source, device_serial, refreshed.package_name
+            "refreshed metadata bridge device={} package={}",
+            device_serial, refreshed.package_name
         ),
     );
     Ok(refreshed)

@@ -30,8 +30,8 @@ export function scanApps(deviceSerial: string) {
   return invoke<AppEntry[]>("scan_apps", { deviceSerial });
 }
 
-export function refreshAppMetadata(deviceSerial: string, app: AppEntry, source: "store" | "apk") {
-  return invoke<AppEntry>("refresh_app_metadata", { deviceSerial, app, source });
+export function refreshAppMetadata(deviceSerial: string, app: AppEntry) {
+  return invoke<AppEntry>("refresh_app_metadata", { deviceSerial, app });
 }
 
 export function clearAppMetadataCache() {
