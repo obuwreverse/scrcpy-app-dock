@@ -806,14 +806,14 @@ export default function App() {
     devices.find((device) => device.state === "connected") ??
     devices[0];
 
-  // Poll battery every 30 seconds
+  // Poll battery every 60 seconds
   useEffect(() => {
     const serial = activeDevice?.serial;
     if (!serial) return;
     const timer = window.setInterval(async () => {
       try { setBattery(await getBatteryInfo(serial)); }
       catch { /* ignore */ }
-    }, 30000);
+    }, 60000);
     return () => window.clearInterval(timer);
   }, [activeDevice?.serial]);
 

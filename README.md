@@ -1,73 +1,64 @@
 # Scrcpy App Dock
 
-Scrcpy App Dock is a Windows desktop tool for launching apps from real Android devices in independent scrcpy windows. The code keeps clean adapter boundaries, but the current implementation target is Windows only.
+在 Windows 桌面上为每台连接的 Android 设备提供一个应用启动面板。点击 App 即可在独立 scrcpy 窗口中打开，窗口位置和大小自动记忆。
 
-## Current MVP
+![screenshot]()
 
-- Detect adb and scrcpy.
-- List connected Android devices.
-- Automatically scan launchable apps per device.
-- Use Android SDK `aapt` to cache app names and icons when available.
-- Launch selected apps with scrcpy. New scans use the device `wm size` / `wm density` as the default virtual-display size, and open a scaled desktop window.
-- Track and close scrcpy processes started by this app.
-- Support multiple devices at the same time.
-- Save favorites, aliases, launch defaults, and layouts.
-- Automatically try to read current notification text through ADB and show it temporarily for copying.
+## 功能
 
-## Runtime
+- **一键启动**：设备上的所有可启动 App 以网格排列，点击即开
+- **独立窗口**：每个 App 运行在独立的 scrcpy 虚拟显示器中，互不干扰
+- **位置记忆**：拖拽、调整窗口大小后自动保存，下次启动恢复原样
+- **收藏 & 改名**：常用 App 置顶收藏，自定义显示名称
+- **布局保存**：将当前所有窗口的位置保存为布局，一键恢复
+- **图标自动获取**：通过设备端轻量 ContentProvider 拉取 App 图标和中文名
+- **设备管理**：支持多设备切换，USB / WiFi 连接均可
+- **日志面板**：底部日志显示当前操作和 scrcpy 启动命令
+- **电量显示**：左上角实时显示设备电量
+- **帧率 / 编码设置**：支持 H.265、帧率限制等性能优化
 
-Default scrcpy path:
+## 环境要求
 
-```text
-D:\tool\scrcpy-win64-v4.0\scrcpy.exe
-```
+- Windows 10/11
+- [scrcpy 4.0+](https://github.com/Genymobile/scrcpy)
+- [Android SDK Platform Tools](https://developer.android.com/tools/releases/platform-tools) (adb)
+- 已开启 USB 调试的 Android 设备
 
-Default adb path:
+## 快速开始
 
-```text
-D:\tool\scrcpy-win64-v4.0\adb.exe
-```
-
-Default aapt path:
-
-```text
-C:\Users\obuw\AppData\Local\Android\Sdk\build-tools\35.0.0\aapt.exe
-```
-
-Use the settings panel after first launch if your runtime paths differ.
-
-## Development
-
-```powershell
+```bash
+# 安装依赖
 npm install
+
+# 开发模式
 npm run tauri:dev
+
+# 生产构建
+npm run tauri:build
 ```
 
-To build only the Windows executable:
+首次运行需在设置中配置 adb 和 scrcpy 路径。
 
-```powershell
-npm run tauri:build:exe
+## 使用说明
+
+1. 连接 Android 设备（USB 或 WiFi），确保 `adb devices` 能看到
+2. 启动 App Dock，右上角点击 **扫描设备**
+3. App 列表出现后，点击任意 App 即可在独立窗口中打开
+4. 右键 App 图标可改名、收藏、刷新图标
+5. 右侧栏可保存/恢复窗口布局
+6. Alt+↑/↓ 控制当前 scrcpy 窗口的媒体音量
+
+## 项目结构
+
+```
+├── src-tauri/        # Rust 后端
+├── app/              # React 前端
+├── helper-apk/       # Android 桥接 APK 源码
+└── package.json
 ```
 
-The executable is written to:
+详见 [AGENTS.md](./AGENTS.md)。
 
-```text
-src-tauri\target\release\scrcpy-app-dock.exe
-```
+## License
 
-Installer bundles are not built by default. Only run Tauri bundling when an installer is explicitly needed.
-
-Do not install extra system dependencies without confirming what they are for first.
-
-## SMS / Notification Reading
-
-The current Windows version does not install anything on the phone.
-
-Notification reading is best-effort only:
-
-- The desktop app periodically runs `adb shell dumpsys notification --noredact` for connected devices.
-- If the phone exposes readable notification title/text, the app shows the full text in the `短信/通知` panel.
-- If Android or the phone ROM redacts or hides notification content, the app shows that no readable content was found.
-- Messages are kept in memory only. They are not written to config or logs.
-
-Stable Android notification forwarding normally requires a phone-side notification listener app. That is intentionally outside the current implementation because the current boundary is phone no-install.
+MIT
