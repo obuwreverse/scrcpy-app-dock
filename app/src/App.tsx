@@ -13,7 +13,6 @@ import {
   listRunningWindows,
   listSmsMessages,
   launchApp,
-  readDeviceNotifications,
   refreshAppMetadata,
   restoreLayout,
   saveLayout,
@@ -279,7 +278,6 @@ export default function App() {
   const [scanning, setScanning] = useState(false);
   const [enrichState, setEnrichState] = useState<{ done: number; total: number } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [autoReadNotifications, setAutoReadNotifications] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [logLines, setLogLines] = useState<string[]>([]);
@@ -305,8 +303,6 @@ export default function App() {
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
   const [appContextMenu, setAppContextMenu] = useState<AppContextMenu | null>(null);
   const [showDeviceSwitcher, setShowDeviceSwitcher] = useState(false);
-  const notificationPollInFlight = useRef(false);
-  const autoScanDeviceRef = useRef<string | null>(null);
   const lastLogCount = useRef(0);
 
   async function handleRefresh(scanAppsNow = true) {
@@ -783,65 +779,17 @@ export default function App() {
   useEffect(() => {
     const timer = window.setInterval(async () => {
       try {
-        const [windows, deviceList] = await Promise.all([
-          listRunningWindows(),
-          listDevices(),
-        ]);
+        const windows = await listRunningWindows();
         setRunning(windows);
         setApps((current) => applyRunningProfiles(current, windows));
-        setDevices(deviceList);
-
-        // Auto-scan when a new device becomes connected
-        const newConnected = deviceList.find(
-          (d) => d.state === "connected" && d.serial !== autoScanDeviceRef.current,
-        );
-        if (newConnected) {
-          autoScanDeviceRef.current = newConnected.serial;
-          if (!activeDeviceSerial) {
-            setActiveDeviceSerial(newConnected.serial);
-          }
-          addLog(`检测到新设备: ${newConnected.displayName}，正在同步...`);
-          scanConnectedDevices([newConnected]);
-        }
       } catch {
         // Polling is best-effort; explicit refresh still reports errors.
       }
     }, 1500);
     return () => window.clearInterval(timer);
-  }, [activeDeviceSerial]);
+  }, []);
 
-  useEffect(() => {
-    if (!autoReadNotifications) return;
-    const connectedDevices = devices.filter((device) => device.state === "connected");
-    if (connectedDevices.length === 0) return;
 
-    let cancelled = false;
-    async function pollNotifications() {
-      if (notificationPollInFlight.current) return;
-      notificationPollInFlight.current = true;
-      try {
-        const results = await Promise.allSettled(
-          connectedDevices.map((device) => readDeviceNotifications(device.serial)),
-        );
-        const newCount = results.reduce(
-          (count, result) => count + (result.status === "fulfilled" ? result.value.length : 0),
-          0,
-        );
-        if (!cancelled && newCount > 0) {
-          setSmsMessages(await listSmsMessages());
-        }
-      } finally {
-        notificationPollInFlight.current = false;
-      }
-    }
-
-    void pollNotifications();
-    const timer = window.setInterval(() => void pollNotifications(), 5000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [autoReadNotifications, devices]);
 
   const deviceMap = useMemo(
     () => Object.fromEntries(devices.map((device) => [device.serial, device])),
@@ -922,7 +870,7 @@ export default function App() {
 
         <div className="header-actions">
           <button className="btn-ghost" onClick={() => void handleRefresh(true)} disabled={busy || scanning}>
-            同步 App
+            扫描设备
           </button>
           <button className="btn-ghost" onClick={() => setSettingsOpen(true)}>
             设置
@@ -1087,14 +1035,6 @@ export default function App() {
                 <h3>通知</h3>
                 <span className="panel-badge">{smsMessages.length}</span>
               </div>
-              <label className="toggle">
-                <input
-                  type="checkbox"
-                  checked={autoReadNotifications}
-                  onChange={(event) => setAutoReadNotifications(event.target.checked)}
-                />
-                <span className="toggle-sw" /><small>自动</small>
-              </label>
               <button className="btn-ghost btn-sm" onClick={clearSmsInbox} disabled={smsMessages.length === 0}>
                 清空
               </button>
