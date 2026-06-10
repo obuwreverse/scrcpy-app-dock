@@ -39,12 +39,17 @@ pub struct ProcessManager {
 
 impl ProcessManager {
     pub fn list(&mut self) -> Vec<RunningWindow> {
-        self.refresh_window_geometry();
         self.refresh_exited();
         self.children
             .values()
             .map(|entry| entry.window.clone())
             .collect()
+    }
+
+    /// Refresh window geometry for all running windows (expensive — Win32 EnumWindows).
+    /// Call only on-demand, not in hot polling paths.
+    pub fn refresh_geometry(&mut self) {
+        self.refresh_window_geometry();
     }
 
     pub fn launch(

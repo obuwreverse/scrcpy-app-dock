@@ -1,5 +1,6 @@
 use crate::models::SmsMessage;
 use chrono::Utc;
+use std::collections::VecDeque;
 use uuid::Uuid;
 
 pub fn is_probable_sms_source(app_label: Option<&str>) -> bool {
@@ -19,7 +20,7 @@ pub fn is_probable_sms_source(app_label: Option<&str>) -> bool {
 
 #[derive(Default)]
 pub struct NotificationStore {
-    messages: Vec<SmsMessage>,
+    messages: VecDeque<SmsMessage>,
 }
 
 impl NotificationStore {
@@ -37,9 +38,9 @@ impl NotificationStore {
             received_at: Utc::now(),
         };
 
-        self.messages.push(message.clone());
+        self.messages.push_back(message.clone());
         if self.messages.len() > 20 {
-            self.messages.remove(0);
+            self.messages.pop_front();
         }
         message
     }

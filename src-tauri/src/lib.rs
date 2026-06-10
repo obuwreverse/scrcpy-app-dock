@@ -38,6 +38,7 @@ pub fn run() {
             commands::clear_app_metadata_cache,
             commands::launch_app,
             commands::list_running_windows,
+            commands::refresh_window_geometry,
             commands::close_window,
             commands::close_all_windows,
             commands::save_layout,

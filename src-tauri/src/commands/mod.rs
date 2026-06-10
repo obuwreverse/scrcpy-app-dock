@@ -289,8 +289,13 @@ pub fn launch_app(
 #[tauri::command]
 pub fn list_running_windows(state: State<'_, AppState>) -> AppResult<Vec<RunningWindow>> {
     let windows = state.process_manager.lock().list();
-    persist_window_profiles(&state, &windows)?;
     Ok(windows)
+}
+
+#[tauri::command]
+pub fn refresh_window_geometry(state: State<'_, AppState>) -> AppResult<()> {
+    state.process_manager.lock().refresh_geometry();
+    Ok(())
 }
 
 #[tauri::command]

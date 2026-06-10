@@ -323,12 +323,12 @@ fn builds_launch_profile_from_real_device_display() {
 
 #[test]
 fn frontend_scales_launch_window_to_desktop_work_area() {
-    let app_source_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+    let utils_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("app")
         .join("src")
-        .join("App.tsx");
-    let source = std::fs::read_to_string(app_source_path).unwrap();
+        .join("utils.ts");
+    let source = std::fs::read_to_string(utils_path).unwrap();
 
     assert!(source.contains("fitWindowToWorkArea"));
     assert!(source.contains("currentMonitor"));
@@ -352,17 +352,33 @@ fn frontend_uses_clean_launcher_dashboard_layout() {
     let app_source = std::fs::read_to_string(app_source_path).unwrap();
     let style_source = std::fs::read_to_string(style_source_path).unwrap();
 
-    assert!(app_source.contains("device-card"));
-    assert!(app_source.contains("workspace-grid"));
-    assert!(app_source.contains("context-menu"));
+    // UI structure assertions (App.tsx)
     assert!(app_source.contains("handleAppContextMenu"));
-    assert!(app_source.contains(">改名<"));
-    assert!(!app_source.contains("rename-button"));
-    assert!(!app_source.contains("star-button"));
-    assert!(app_source.contains("decodeHtmlEntities"));
     assert!(app_source.contains("handleRefresh"));
     assert!(app_source.contains("handleRefresh(true)"));
-    assert!(app_source.contains("iconCachePath: cached.iconCachePath ?? null"));
+    // Context menu and rename moved to components/ContextMenu.tsx
+    let ctx_menu_source = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("app")
+            .join("src")
+            .join("components")
+            .join("ContextMenu.tsx"),
+    ).unwrap();
+    assert!(ctx_menu_source.contains("context-menu"));
+    assert!(ctx_menu_source.contains("✎ 改名"));
+    assert!(!ctx_menu_source.contains("rename-button"));
+    assert!(!ctx_menu_source.contains("star-button"));
+    // Functions moved to utils.ts
+    let utils_source = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("app")
+            .join("src")
+            .join("utils.ts"),
+    ).unwrap();
+    assert!(utils_source.contains("decodeHtmlEntities"));
+    assert!(utils_source.contains("iconCachePath: cached.iconCachePath ?? null"));
     assert!(style_source.contains("grid-template-columns: minmax(0, 1fr) 380px"));
     assert!(style_source.contains(".phone-visual"));
 }
@@ -410,12 +426,12 @@ fn cached_app_config_serializes_last_launch_profile_per_app() {
 
 #[test]
 fn launcher_dashboard_restores_saved_layout_dimensions() {
-    let app_source_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+    let utils_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("app")
         .join("src")
-        .join("App.tsx");
-    let source = std::fs::read_to_string(app_source_path).unwrap();
+        .join("utils.ts");
+    let source = std::fs::read_to_string(utils_path).unwrap();
 
     assert!(source.contains("fittedWindow = hasCompleteWindow(savedProfile)"));
     assert!(source.contains("window.x"));

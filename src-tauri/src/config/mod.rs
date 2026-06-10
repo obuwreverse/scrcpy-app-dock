@@ -40,10 +40,26 @@ pub struct RuntimeConfig {
 impl Default for RuntimeConfig {
     fn default() -> Self {
         Self {
-            adb_path: r"D:\tool\scrcpy-win64-v4.0\adb.exe".to_string(),
-            scrcpy_path: r"D:\tool\scrcpy-win64-v4.0\scrcpy.exe".to_string(),
+            adb_path: find_on_path("adb")
+                .or_else(|| find_on_path("adb.exe"))
+                .unwrap_or_else(|| r"D:\tool\scrcpy-win64-v4.0\adb.exe".to_string()),
+            scrcpy_path: find_on_path("scrcpy")
+                .or_else(|| find_on_path("scrcpy.exe"))
+                .unwrap_or_else(|| r"D:\tool\scrcpy-win64-v4.0\scrcpy.exe".to_string()),
         }
     }
+}
+
+/// Search for an executable on the system PATH.
+fn find_on_path(name: &str) -> Option<String> {
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        let candidate = dir.join(name);
+        if candidate.is_file() {
+            return candidate.to_str().map(|s| s.to_string());
+        }
+    }
+    None
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
