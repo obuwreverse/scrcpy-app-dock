@@ -1,4 +1,5 @@
 .superpowers/
+.reasonix/
 logs/
 config/
 node_modules/
