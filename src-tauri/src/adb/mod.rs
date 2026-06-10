@@ -390,15 +390,27 @@ pub fn parse_adb_devices(output: &str, default_serial: Option<&str>) -> Vec<Devi
         })
     }) {
         let identity = canonical_adb_device_identity(&device.serial);
+        eprintln!(
+            "[adb] device serial={} identity={} existing_identities={:?}",
+            device.serial,
+            identity,
+            devices.iter().map(|d: &DeviceInfo| canonical_adb_device_identity(&d.serial)).collect::<Vec<_>>()
+        );
         if let Some(index) = devices.iter().position(|existing: &DeviceInfo| {
             canonical_adb_device_identity(&existing.serial) == identity
         }) {
-            if prefer_adb_device(&device, &devices[index]) {
+            let keep = prefer_adb_device(&device, &devices[index]);
+            eprintln!(
+                "[adb]   duplicate identity — prefer={keep} existing_serial={}",
+                devices[index].serial
+            );
+            if keep {
                 devices[index] = device;
             } else if device.is_default {
                 devices[index].is_default = true;
             }
         } else {
+            eprintln!("[adb]   new identity — adding");
             devices.push(device);
         }
     }
@@ -410,13 +422,15 @@ pub(crate) fn canonical_adb_device_identity(serial: &str) -> String {
     let Some(rest) = serial.strip_prefix("adb-") else {
         return serial.to_string();
     };
-    let Some((prefix, _)) = rest.split_once("._adb-tls-connect._tcp") else {
-        return serial.to_string();
+    // Strip the mDNS TLS suffix if present, then extract the hardware
+    // serial from before the last '-' (the connection-specific suffix).
+    let base = match rest.split_once("._adb-tls-connect._tcp") {
+        Some((prefix, _)) => prefix,
+        None => rest,
     };
-    prefix
-        .rsplit_once('-')
-        .map(|(base, _)| base)
-        .unwrap_or(prefix)
+    base.rsplit_once('-')
+        .map(|(hardware_serial, _)| hardware_serial)
+        .unwrap_or(base)
         .to_string()
 }
 
@@ -460,6 +474,7 @@ pub fn parse_launcher_activities(device_serial: &str, output: &str) -> Vec<AppEn
 
             Some(AppEntry {
                 device_serial: device_serial.to_string(),
+                canonical_serial: device_serial.to_string(),
                 label: package_name.to_string(),
                 alias: None,
                 package_name: package_name.to_string(),
@@ -531,6 +546,7 @@ fn push_detailed_app(
 
     apps.push(AppEntry {
         device_serial: device_serial.to_string(),
+        canonical_serial: device_serial.to_string(),
         label: label.unwrap_or(fallback_label),
         alias: None,
         package_name,

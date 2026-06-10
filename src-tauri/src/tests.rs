@@ -4,6 +4,7 @@ use crate::models::{AppEntry, DeviceDisplay, DeviceInfo, DeviceState, LaunchProf
 fn app_entry_serializes_with_device_identity() {
     let app = AppEntry {
         device_serial: "SERIAL_A".to_string(),
+        canonical_serial: "SERIAL_A".to_string(),
         label: "WeChat".to_string(),
         alias: None,
         package_name: "com.tencent.mm".to_string(),

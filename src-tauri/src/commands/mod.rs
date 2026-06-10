@@ -17,9 +17,14 @@ pub fn get_config(state: State<'_, AppState>) -> crate::config::AppConfig {
 
 #[tauri::command]
 pub fn update_config(
-    config: crate::config::AppConfig,
+    mut config: crate::config::AppConfig,
     state: State<'_, AppState>,
 ) -> AppResult<crate::config::AppConfig> {
+    // Canonicalize favorite device_serial so favorites survive
+    // connection-method switches (USB ↔ wireless ADB).
+    for favorite in &mut config.favorites {
+        favorite.device_serial = canonical_adb_device_identity(&favorite.device_serial);
+    }
     state.config_store.save(&config)?;
     *state.config.lock() = config.clone();
     append_log(&state.project_dir, "config updated");
@@ -117,6 +122,7 @@ pub async fn scan_apps(
             .unwrap_or_default();
 
         for app in &mut apps {
+            app.canonical_serial = canonical_for_blocking.clone();
             let cache_key = format!("{}/{}", app.package_name, app.activity_name);
             if let Some(cached) = cached_apps.get(&cache_key) {
                 app.label = cached.label.clone();
@@ -133,7 +139,7 @@ pub async fn scan_apps(
             }
             app.favorite = favorites.contains(
                 &crate::config::FavoriteAppKey {
-                    device_serial: app.device_serial.clone(),
+                    device_serial: canonical_for_blocking.clone(),
                     package_name: app.package_name.clone(),
                     activity_name: app.activity_name.clone(),
                 }

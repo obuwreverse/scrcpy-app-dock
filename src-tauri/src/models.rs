@@ -49,6 +49,7 @@ pub enum DeviceState {
 #[serde(rename_all = "camelCase")]
 pub struct AppEntry {
     pub device_serial: String,
+    pub canonical_serial: String,
     pub label: String,
     pub alias: Option<String>,
     pub package_name: String,
@@ -68,6 +69,12 @@ pub struct LaunchProfile {
     pub show_system_decorations: bool,
     pub max_fps: Option<u32>,
     pub video_codec: Option<String>,
+    /// Bit rate in Mbit/s for `--video-bit-rate`. `None` means use scrcpy's default (8M).
+    pub video_bit_rate: Option<u32>,
+    /// Max encoding dimension for `--max-size`. `None` means encode at full virtual-display resolution.
+    pub max_size: Option<u32>,
+    /// Jitter buffer in ms for `--video-buffer`. `None` means no buffer (0ms).
+    pub video_buffer_ms: Option<u32>,
     pub extra_scrcpy_args: Vec<String>,
 }
 
@@ -81,6 +88,9 @@ impl Default for LaunchProfile {
             show_system_decorations: true,
             max_fps: None,
             video_codec: None,
+            video_bit_rate: None,
+            max_size: None,
+            video_buffer_ms: None,
             extra_scrcpy_args: Vec::new(),
         }
     }
@@ -152,11 +162,18 @@ pub enum InputMode {
 #[serde(rename_all = "camelCase")]
 pub struct AudioDefaults {
     pub enabled: bool,
+    /// Audio source for scrcpy `--audio-source`. `None` means use the default
+    /// `playback` (capture only this app's audio, not the whole device output).
+    /// Set to `"output"` for the global device output (single-instance only).
+    pub audio_source: Option<String>,
 }
 
 impl Default for AudioDefaults {
     fn default() -> Self {
-        Self { enabled: true }
+        Self {
+            enabled: true,
+            audio_source: None,
+        }
     }
 }
 

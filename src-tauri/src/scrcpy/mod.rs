@@ -80,7 +80,16 @@ impl ScrcpyAdapter {
             args.push(height.to_string());
         }
 
-        if !request.profile.audio.enabled {
+        if request.profile.audio.enabled {
+            let source = request
+                .profile
+                .audio
+                .audio_source
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("playback");
+            args.push(format!("--audio-source={source}"));
+        } else {
             args.push("--no-audio".to_string());
         }
 
@@ -98,6 +107,18 @@ impl ScrcpyAdapter {
                 args.push("--video-codec".to_string());
                 args.push(codec.clone());
             }
+        }
+
+        if let Some(bit_rate) = request.profile.video_bit_rate {
+            args.push(format!("--video-bit-rate={bit_rate}M"));
+        }
+
+        if let Some(max_size) = request.profile.max_size {
+            args.push(format!("--max-size={max_size}"));
+        }
+
+        if let Some(buffer_ms) = request.profile.video_buffer_ms {
+            args.push(format!("--video-buffer={buffer_ms}"));
         }
 
         if request.profile.input.mode == InputMode::Disabled {

@@ -37,10 +37,13 @@ const fallbackProfile = {
   virtualDisplay: { width: 1080, height: 2400, dpi: 420 },
   window: { width: 540, height: 1200 },
   input: { mode: "default" as const, extraArgs: [] },
-  audio: { enabled: true },
+  audio: { enabled: true, audioSource: null },
   showSystemDecorations: true,
   maxFps: null as number | null,
   videoCodec: null as string | null,
+  videoBitRate: null as number | null,
+  maxSize: null as number | null,
+  videoBufferMs: null as number | null,
   extraScrcpyArgs: [] as string[],
 };
 
@@ -61,8 +64,8 @@ function appConfigKey(app: Pick<AppEntry, "packageName" | "activityName">) {
   return `${app.packageName}/${app.activityName}`;
 }
 
-function favoriteKey(app: Pick<AppEntry, "deviceSerial" | "packageName" | "activityName">) {
-  return `${app.deviceSerial}|${app.packageName}|${app.activityName}`;
+function favoriteKey(app: Pick<AppEntry, "canonicalSerial" | "packageName" | "activityName">) {
+  return `${app.canonicalSerial}|${app.packageName}|${app.activityName}`;
 }
 
 function favoriteToKey(favorite: FavoriteAppKey) {
@@ -84,6 +87,7 @@ function cachedAppsFromConfig(config: AppConfig): AppEntry[] {
     for (const cached of Object.values(deviceConfig.apps)) {
       const app: AppEntry = {
         deviceSerial,
+        canonicalSerial: deviceSerial,
         label: decodeHtmlEntities(cached.label),
         alias: cached.alias,
         packageName: cached.packageName,
@@ -237,11 +241,14 @@ async function profileForDevice(app: AppEntry, device: DeviceInfo, fallback: App
     },
     maxFps: base.maxFps ?? fallback.maxFps,
     videoCodec: base.videoCodec ?? fallback.videoCodec,
+    videoBitRate: fallback.videoBitRate,
+    maxSize: fallback.maxSize,
+    videoBufferMs: fallback.videoBufferMs,
   };
 }
 
 function hydrateAppFromConfig(app: AppEntry, config: AppConfig | null): AppEntry {
-  const cached = config?.devices[app.deviceSerial]?.apps[appConfigKey(app)];
+  const cached = config?.devices[app.canonicalSerial]?.apps[appConfigKey(app)];
   if (!cached?.lastLaunchProfile) return app;
   return {
     ...app,
@@ -396,10 +403,9 @@ export default function App() {
       const nextApps = results
         .flatMap((result) => (result.status === "fulfilled" ? result.value : []))
         .map((app) => hydrateAppFromConfig(app, config));
+      const nextCanonicals = new Set(nextApps.map((a) => a.canonicalSerial));
       setApps((current) => [
-        ...current.filter(
-          (app) => !connected.some((device) => device.serial === app.deviceSerial),
-        ),
+        ...current.filter((app) => !nextCanonicals.has(app.canonicalSerial)),
         ...nextApps,
       ]);
       showToast(`已同步 ${nextApps.length} 个 App`);
@@ -499,8 +505,8 @@ export default function App() {
 
     const key = appConfigKey(app);
     const nextFavorite = favoriteOverride ?? patch.favorite ?? app.favorite;
-    const currentDevice = config.devices[app.deviceSerial] ?? {
-      displayName: deviceMap[app.deviceSerial]?.displayName ?? app.deviceSerial,
+    const currentDevice = config.devices[app.canonicalSerial] ?? {
+      displayName: deviceMap[app.canonicalSerial]?.displayName ?? app.canonicalSerial,
       apps: {},
       appOrder: [],
     };
@@ -523,7 +529,7 @@ export default function App() {
       ? [
           ...remainingFavorites,
           {
-            deviceSerial: app.deviceSerial,
+            deviceSerial: app.canonicalSerial,
             packageName: app.packageName,
             activityName: app.activityName,
           },
@@ -534,7 +540,7 @@ export default function App() {
       ...config,
       devices: {
         ...config.devices,
-        [app.deviceSerial]: {
+        [app.canonicalSerial]: {
           ...currentDevice,
           apps: {
             ...currentDevice.apps,
@@ -592,7 +598,7 @@ export default function App() {
       );
       setConfig((current) => {
         if (!current) return current;
-        const deviceConfig = current.devices[app.deviceSerial];
+        const deviceConfig = current.devices[app.canonicalSerial];
         const key = appConfigKey(app);
         const cached = deviceConfig?.apps[key];
         if (!deviceConfig || !cached) return current;
@@ -600,7 +606,7 @@ export default function App() {
           ...current,
           devices: {
             ...current.devices,
-            [app.deviceSerial]: {
+            [app.canonicalSerial]: {
               ...deviceConfig,
               apps: {
                 ...deviceConfig.apps,
@@ -1030,6 +1036,7 @@ export default function App() {
                     <AppIcon
                       app={{
                         deviceSerial: window.deviceSerial,
+                        canonicalSerial: window.deviceSerial,
                         label: window.title,
                         alias: null,
                         packageName: window.packageName,
@@ -1232,6 +1239,20 @@ export default function App() {
                     <option value="h265">H.265 / HEVC</option>
                     <option value="av1">AV1</option>
                   </select>
+                </label>
+                <div className="settings-row">
+                  <label className="sfield">
+                    <span className="field-label">码率 (Mbit/s)</span>
+                    <input type="number" value={config?.defaults.videoBitRate ?? ""} placeholder="8" min="1" max="100" onChange={(event) => updateDefaultProfile({ videoBitRate: event.target.value ? Number(event.target.value) : null })} />
+                  </label>
+                  <label className="sfield">
+                    <span className="field-label">最大编码尺寸 (px)</span>
+                    <input type="number" value={config?.defaults.maxSize ?? ""} placeholder="不限" min="240" max="4320" onChange={(event) => updateDefaultProfile({ maxSize: event.target.value ? Number(event.target.value) : null })} />
+                  </label>
+                </div>
+                <label className="sfield">
+                  <span className="field-label">视频缓冲 (ms)</span>
+                  <input type="number" value={config?.defaults.videoBufferMs ?? ""} placeholder="0" min="0" max="500" onChange={(event) => updateDefaultProfile({ videoBufferMs: event.target.value ? Number(event.target.value) : null })} />
                 </label>
                 <label className="sfield">
                   <span className="field-label">额外 scrcpy 参数</span>

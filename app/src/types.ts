@@ -42,15 +42,20 @@ export type LaunchProfile = {
   };
   audio: {
     enabled: boolean;
+    audioSource?: string | null;
   };
   showSystemDecorations: boolean;
   maxFps?: number | null;
   videoCodec?: string | null;
+  videoBitRate?: number | null;
+  maxSize?: number | null;
+  videoBufferMs?: number | null;
   extraScrcpyArgs: string[];
 };
 
 export type AppEntry = {
   deviceSerial: string;
+  canonicalSerial: string;
   label: string;
   alias?: string | null;
   packageName: string;
