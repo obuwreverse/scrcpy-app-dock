@@ -26,6 +26,19 @@ pub fn run() {
                 .unwrap_or_else(|_| std::env::current_dir().unwrap_or_else(|_| ".".into()));
             let state = state::AppState::new(app_config_dir);
             app.manage(state);
+
+            // Kill all child processes when the main window is closed so that
+            // scrcpy windows don't survive the dock.
+            let handle = app.handle().clone();
+            if let Some(window) = app.get_webview_window("main") {
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::CloseRequested { .. } = event {
+                        let state = handle.state::<state::AppState>();
+                        state.process_manager.lock().close_all();
+                    }
+                });
+            }
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

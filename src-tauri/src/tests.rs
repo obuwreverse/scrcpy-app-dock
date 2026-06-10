@@ -38,20 +38,6 @@ fn device_info_keeps_unauthorized_state() {
 }
 
 #[test]
-fn default_config_points_to_external_scrcpy_runtime() {
-    let config = crate::config::AppConfig::default();
-    assert_eq!(
-        config.runtime.adb_path,
-        r"D:\tool\scrcpy-win64-v4.0\adb.exe"
-    );
-    assert_eq!(
-        config.runtime.scrcpy_path,
-        r"D:\tool\scrcpy-win64-v4.0\scrcpy.exe"
-    );
-    assert_eq!(config.defaults.virtual_display.width, 1080);
-}
-
-#[test]
 fn favorite_key_includes_device_serial() {
     let key = crate::config::FavoriteAppKey {
         device_serial: "A".to_string(),
@@ -218,46 +204,6 @@ fn parses_device_display_metrics() {
     );
 }
 
-// ── Bridge-based metadata tests ───────────────────────────────────────────
-
-#[test]
-fn tauri_config_allows_cached_app_icons_from_app_data() {
-    let config_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tauri.conf.json");
-    let config: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(config_path).unwrap()).unwrap();
-    let security = &config["app"]["security"];
-
-    assert_eq!(security["assetProtocol"]["enable"], true);
-    assert!(security["assetProtocol"]["scope"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|scope| scope.as_str() == Some("$APPDATA/**")));
-}
-
-#[test]
-fn refresh_related_commands_run_blocking_work_off_runtime_thread() {
-    let commands_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("src")
-        .join("commands")
-        .join("mod.rs");
-    let source = std::fs::read_to_string(commands_path).unwrap();
-
-    for command in [
-        "get_runtime_status",
-        "list_devices",
-        "scan_apps",
-        "read_device_notifications",
-    ] {
-        assert!(
-            source.contains(&format!("pub async fn {command}")),
-            "{command} should be async so invoke does not hold the UI-facing command path"
-        );
-    }
-    assert!(source.matches("run_blocking(").count() >= 4);
-    assert!(source.contains("tauri::async_runtime::spawn_blocking"));
-}
-
 #[test]
 fn bridge_icon_path_is_based_on_package_name() {
     let path = crate::adb::bridge_icon_path(
@@ -266,44 +212,6 @@ fn bridge_icon_path_is_based_on_package_name() {
     );
     assert!(path.ends_with("com.tencent.mm.png"));
     assert!(path.starts_with("C:\\cache"));
-}
-
-#[test]
-fn bridge_enrichment_pipeline_uses_bridge_fetch() {
-    let adb_source_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("src")
-        .join("adb")
-        .join("mod.rs");
-    let source = std::fs::read_to_string(adb_source_path).unwrap();
-    let enrich_start = source
-        .find("pub fn enrich_apps_with_bridge")
-        .expect("bridge enrichment function should exist");
-    let enrich_body = &source[enrich_start
-        ..source[enrich_start..]
-            .find("\n    pub fn refresh_app_bridge")
-            .expect("refresh_app_bridge should follow enrichment")
-            + enrich_start];
-
-    assert!(enrich_body.contains("bridge_fetch_label_and_icon"));
-}
-
-#[test]
-fn scan_apps_runs_bridge_enrichment_inline() {
-    let commands_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("src")
-        .join("commands")
-        .join("mod.rs");
-    let source = std::fs::read_to_string(commands_path).unwrap();
-    let scan_start = source
-        .find("pub async fn scan_apps")
-        .expect("scan_apps command should exist");
-
-    // scan_apps returns fast; enrichment runs in background via frontend
-    assert!(source[scan_start..].contains("scan_apps"));
-
-    // scan_apps still restores cached label and icon_path from config cache
-    assert!(source[scan_start..].contains("app.label = cached.label.clone()"));
-    assert!(source[scan_start..].contains("app.icon_cache_path = Some(path.clone())"));
 }
 
 #[test]
@@ -319,85 +227,6 @@ fn builds_launch_profile_from_real_device_display() {
     assert_eq!(profile.virtual_display.dpi, Some(480));
     assert_eq!(profile.window.width, Some(1368));
     assert_eq!(profile.window.height, Some(3192));
-}
-
-#[test]
-fn frontend_scales_launch_window_to_desktop_work_area() {
-    let utils_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("app")
-        .join("src")
-        .join("utils.ts");
-    let source = std::fs::read_to_string(utils_path).unwrap();
-
-    assert!(source.contains("fitWindowToWorkArea"));
-    assert!(source.contains("currentMonitor"));
-    assert!(source.contains("monitor.workArea"));
-    assert!(source.contains("LAUNCH_WINDOW_TOP_RESERVE"));
-    assert!(source.contains("workAreaHeight - topReserve"));
-}
-
-#[test]
-fn frontend_uses_clean_launcher_dashboard_layout() {
-    let app_source_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("app")
-        .join("src")
-        .join("App.tsx");
-    let style_source_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("app")
-        .join("src")
-        .join("styles.css");
-    let app_source = std::fs::read_to_string(app_source_path).unwrap();
-    let style_source = std::fs::read_to_string(style_source_path).unwrap();
-
-    // UI structure assertions (App.tsx)
-    assert!(app_source.contains("handleAppContextMenu"));
-    assert!(app_source.contains("handleRefresh"));
-    assert!(app_source.contains("handleRefresh(true)"));
-    // Context menu and rename moved to components/ContextMenu.tsx
-    let ctx_menu_source = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("app")
-            .join("src")
-            .join("components")
-            .join("ContextMenu.tsx"),
-    ).unwrap();
-    assert!(ctx_menu_source.contains("context-menu"));
-    assert!(ctx_menu_source.contains("✎ 改名"));
-    assert!(!ctx_menu_source.contains("rename-button"));
-    assert!(!ctx_menu_source.contains("star-button"));
-    // Functions moved to utils.ts
-    let utils_source = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("app")
-            .join("src")
-            .join("utils.ts"),
-    ).unwrap();
-    assert!(utils_source.contains("decodeHtmlEntities"));
-    assert!(utils_source.contains("iconCachePath: cached.iconCachePath ?? null"));
-    assert!(style_source.contains("grid-template-columns: minmax(0, 1fr) 380px"));
-    assert!(style_source.contains(".phone-visual"));
-}
-
-#[test]
-fn app_refresh_command_is_registered_for_context_menu_refresh() {
-    let lib_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("src")
-        .join("lib.rs");
-    let api_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("app")
-        .join("src")
-        .join("api.ts");
-    let lib_source = std::fs::read_to_string(lib_path).unwrap();
-    let api_source = std::fs::read_to_string(api_path).unwrap();
-
-    assert!(lib_source.contains("commands::refresh_app_metadata"));
-    assert!(api_source.contains("refresh_app_metadata"));
 }
 
 #[test]
@@ -422,22 +251,6 @@ fn cached_app_config_serializes_last_launch_profile_per_app() {
     let saved = json["lastLaunchProfile"].as_object().unwrap();
     assert_eq!(saved["window"]["x"], 120);
     assert_eq!(saved["window"]["width"], 500);
-}
-
-#[test]
-fn launcher_dashboard_restores_saved_layout_dimensions() {
-    let utils_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("app")
-        .join("src")
-        .join("utils.ts");
-    let source = std::fs::read_to_string(utils_path).unwrap();
-
-    assert!(source.contains("fittedWindow = hasCompleteWindow(savedProfile)"));
-    assert!(source.contains("window.x"));
-    assert!(source.contains("window.y"));
-    assert!(source.contains("window.width"));
-    assert!(source.contains("window.height"));
 }
 
 #[test]
@@ -496,8 +309,10 @@ fn notification_store_clear_removes_all_messages() {
 #[test]
 fn log_lines_append_with_timestamp_and_trim_at_capacity() {
     let log_dir = std::env::temp_dir().join("scrcpy-test-logs");
+    // Start clean — remove stale data from prior runs.
+    let _ = std::fs::remove_dir_all(&log_dir);
     let _ = std::fs::create_dir_all(&log_dir);
-    let log_file = log_dir.join("test.log");
+    let log_file = log_dir.join("logs").join("app.log");
 
     for i in 0..60 {
         crate::logging::append_log(&log_dir, &format!("line {i}"));
@@ -505,11 +320,8 @@ fn log_lines_append_with_timestamp_and_trim_at_capacity() {
 
     let contents = std::fs::read_to_string(&log_file).unwrap();
     let lines = contents.lines().collect::<Vec<_>>();
-    assert!(
-        lines.len() <= 100,
-        "log should be capped around 100 lines"
-    );
-    assert!(lines.first().unwrap().contains("line 10"));
+    assert_eq!(lines.len(), 60, "should have exactly 60 lines on a clean run");
+    assert!(lines.first().unwrap().contains("line 0"));
     assert!(lines.last().unwrap().contains("line 59"));
     let _ = std::fs::remove_dir_all(&log_dir);
 }

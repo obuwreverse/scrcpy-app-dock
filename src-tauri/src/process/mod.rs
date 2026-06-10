@@ -1,3 +1,5 @@
+pub mod orphan;
+
 use crate::error::{AppError, AppResult};
 use crate::models::{LaunchRequest, RunningWindow, RunningWindowState};
 use crate::scrcpy::ScrcpyAdapter;
@@ -29,8 +31,67 @@ impl RunningWindowKey {
 
 struct ManagedChild {
     child: Option<Child>,
+    /// Handle for an adopted orphan process (Windows only).  When set, the
+    /// process was started by a previous app instance and we "adopt" it so
+    /// that wait / kill / geometry-refresh still work.
+    #[cfg(windows)]
+    adopted: Option<orphan::AdoptedHandle>,
     window: RunningWindow,
 }
+
+/// Returns `true` when the entry has *no* live process handle at all.
+fn is_disconnected(entry: &ManagedChild) -> bool {
+    entry.child.is_none()
+        && !cfg_has_adopted(entry)
+}
+
+#[cfg(windows)]
+fn cfg_has_adopted(entry: &ManagedChild) -> bool {
+    entry.adopted.is_some()
+}
+
+#[cfg(not(windows))]
+fn cfg_has_adopted(_entry: &ManagedChild) -> bool {
+    false
+}
+
+#[cfg(windows)]
+fn cfg_kill_adopted(entry: &mut ManagedChild) {
+    if let Some(adopted) = entry.adopted.as_ref() {
+        adopted.kill();
+    }
+}
+
+#[cfg(not(windows))]
+fn cfg_kill_adopted(_entry: &mut ManagedChild) {}
+
+#[cfg(windows)]
+fn cfg_wait_adopted(entry: &mut ManagedChild) {
+    if let Some(adopted) = entry.adopted.as_ref() {
+        adopted.wait();
+    }
+}
+
+#[cfg(not(windows))]
+fn cfg_wait_adopted(_entry: &mut ManagedChild) {}
+
+#[cfg(windows)]
+fn cfg_try_wait_adopted(entry: &mut ManagedChild) -> Option<bool> {
+    entry.adopted.as_ref().map(|a| a.try_wait())
+}
+
+#[cfg(not(windows))]
+fn cfg_try_wait_adopted(_entry: &mut ManagedChild) -> Option<bool> {
+    None
+}
+
+#[cfg(windows)]
+fn cfg_take_adopted(entry: &mut ManagedChild) {
+    entry.adopted = None;
+}
+
+#[cfg(not(windows))]
+fn cfg_take_adopted(_entry: &mut ManagedChild) {}
 
 #[derive(Default)]
 pub struct ProcessManager {
@@ -50,6 +111,45 @@ impl ProcessManager {
     /// Call only on-demand, not in hot polling paths.
     pub fn refresh_geometry(&mut self) {
         self.refresh_window_geometry();
+    }
+
+    /// Scan for scrcpy processes left behind by a previous instance and
+    /// add them to the tracked child set.  Safe to call multiple times
+    /// (duplicates are skipped via `RunningWindowKey`).
+    pub fn adopt_orphans(&mut self) {
+        let orphans = orphan::scan_orphan_scrcpy_processes();
+        if orphans.is_empty() {
+            return;
+        }
+
+        self.refresh_exited();
+
+        for info in orphans {
+            let key = RunningWindowKey::new(&info.device_serial, &info.package_name, "");
+
+            // Skip if we already track this key.
+            if self.children.contains_key(&key) {
+                continue;
+            }
+
+            #[cfg(windows)]
+            let handle = orphan::open_process_handle(info.pid);
+
+            #[cfg(windows)]
+            let adopted = (handle != 0).then(|| orphan::AdoptedHandle::new(handle, info.pid));
+
+            let window = orphan::build_running_window(&info);
+
+            self.children.insert(
+                key,
+                ManagedChild {
+                    child: None,
+                    #[cfg(windows)]
+                    adopted,
+                    window,
+                },
+            );
+        }
     }
 
     pub fn launch(
@@ -123,6 +223,8 @@ impl ProcessManager {
             key,
             ManagedChild {
                 child: Some(child),
+                #[cfg(windows)]
+                adopted: None,
                 window: window.clone(),
             },
         );
@@ -140,11 +242,16 @@ impl ProcessManager {
 
         if let Some(mut entry) = self.children.remove(&key) {
             let closed = entry.window.clone();
-            let Some(mut child) = entry.child.take() else {
+            let has_child = entry.child.take().is_some();
+            cfg_kill_adopted(&mut entry);
+            cfg_wait_adopted(&mut entry);
+            cfg_take_adopted(&mut entry);
+            if has_child {
                 return Ok(Some(closed));
-            };
-            let _ = child.kill();
-            let _ = child.wait();
+            }
+            if is_disconnected(&entry) {
+                return Ok(Some(closed));
+            }
             return Ok(Some(closed));
         }
 
@@ -160,13 +267,16 @@ impl ProcessManager {
                 let _ = child.kill();
                 let _ = child.wait();
             }
+            cfg_kill_adopted(&mut entry);
+            cfg_wait_adopted(&mut entry);
+            cfg_take_adopted(&mut entry);
         }
         closed
     }
 
     fn refresh_window_geometry(&mut self) {
         for entry in self.children.values_mut() {
-            if entry.child.is_none() {
+            if is_disconnected(entry) {
                 continue;
             }
             if let Some(window) = crate::window_geometry::launch_window_for_pid(entry.window.pid) {
@@ -178,27 +288,41 @@ impl ProcessManager {
     fn refresh_exited(&mut self) {
         let mut finished = Vec::new();
         for (key, entry) in self.children.iter_mut() {
-            let Some(child) = entry.child.as_mut() else {
-                finished.push(key.clone());
-                continue;
+            // Check owned child.
+            let owned_exited = match entry.child.as_mut() {
+                Some(child) => match child.try_wait() {
+                    Ok(Some(status)) => {
+                        entry.window.state = if status.success() {
+                            RunningWindowState::Exited
+                        } else {
+                            RunningWindowState::Failed
+                        };
+                        entry.child = None;
+                        true
+                    }
+                    Ok(None) => false,
+                    Err(_) => {
+                        entry.window.state = RunningWindowState::Failed;
+                        entry.child = None;
+                        true
+                    }
+                },
+                None => false,
             };
 
-            match child.try_wait() {
-                Ok(Some(status)) => {
-                    entry.window.state = if status.success() {
-                        RunningWindowState::Exited
-                    } else {
-                        RunningWindowState::Failed
-                    };
-                    entry.child = None;
-                    finished.push(key.clone());
+            // Check adopted handle.
+            let adopted_exited = match cfg_try_wait_adopted(entry) {
+                Some(true) => {
+                    entry.window.state = RunningWindowState::Exited;
+                    cfg_take_adopted(entry);
+                    true
                 }
-                Ok(None) => {}
-                Err(_) => {
-                    entry.window.state = RunningWindowState::Failed;
-                    entry.child = None;
-                    finished.push(key.clone());
-                }
+                Some(false) => false,
+                None => false,
+            };
+
+            if (owned_exited || adopted_exited) && is_disconnected(entry) {
+                finished.push(key.clone());
             }
         }
         for key in finished {
@@ -214,6 +338,8 @@ impl Drop for ProcessManager {
                 let _ = child.kill();
                 let _ = child.wait();
             }
+            cfg_kill_adopted(&mut entry);
+            cfg_wait_adopted(&mut entry);
         }
     }
 }

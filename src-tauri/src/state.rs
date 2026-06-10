@@ -23,11 +23,14 @@ impl AppState {
         let _ = std::fs::create_dir_all(&log_dir);
         let _ = std::fs::write(log_dir.join("app.log"), "");
 
+        let mut process_manager = ProcessManager::default();
+        process_manager.adopt_orphans();
+
         Self {
             project_dir,
             config_store,
             config: Mutex::new(config),
-            process_manager: Mutex::new(ProcessManager::default()),
+            process_manager: Mutex::new(process_manager),
             notification_store: Arc::new(Mutex::new(NotificationStore::default())),
         }
     }
